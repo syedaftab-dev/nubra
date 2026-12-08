@@ -1,0 +1,45 @@
+# Environment and credentials
+.env
+.env.*
+.envrc
+*.env
+*.env.*
+!.env.example
+
+# Python environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+
+# Build and test artifacts
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Original corpus, generated indexes, and restricted source material
+/data/raw/
+/data/processed/
+/reference/
+
+# Corpus-derived drafts and evaluation data pending redistribution review
+/drafts/
+/eval/
+/reports/drafts/
+/reports/restricted/
+
+# Downloaded model weights and local optimization caches
+/models/
+/artifacts/models/
+/.fastembed_cache/
+/fastembed_cache/
+/optimization_cache/
+/.cache/
+*.onnx
+*.safetensors
+*.gguf
