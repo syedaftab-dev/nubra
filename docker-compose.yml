@@ -1,0 +1,35 @@
+services:
+  api:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TOTAL_BUDGET_USD: ${TOTAL_BUDGET_USD:-5}
+      MAX_COST_PER_REQUEST_USD: ${MAX_COST_PER_REQUEST_USD:-0.25}
+      REQUEST_DEADLINE_S: ${REQUEST_DEADLINE_S:-120}
+      MAX_INFLIGHT: ${MAX_INFLIGHT:-64}
+      WORKERS: ${WORKERS:-2}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      AS_OF_DATE: ${AS_OF_DATE:-}
+    depends_on:
+      - qdrant
+      - redis
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  qdrant:
+    image: qdrant/qdrant:v1.16.3
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  redis:
+    image: redis:7.4.12-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
+    volumes:
+      - redis_data:/data
+
+volumes:
+  qdrant_data:
+  redis_data:

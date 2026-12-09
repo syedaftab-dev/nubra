@@ -1,0 +1,28 @@
+# There are no enabled providers in the baseline. Verify access, pricing, and
+# limits before adding a model. Environment variable names identify secrets.
+models: []
+
+# Illustrative record shape with placeholder numbers. These are not market
+# prices or provider quotas. Use openai_compatible or anthropic_messages.
+#
+# models:
+#   - id: example-disabled
+#     enabled: false
+#     api: openai_compatible
+#     base_url: https://provider.example.invalid/v1
+#     api_key_env: GROQ_API_KEY
+#     model: replace-with-verified-model-id
+#     price_per_million_tokens:
+#       input: 0
+#       output: 0
+#     limits:
+#       requests_per_minute: 1
+#       tokens_per_minute: 1
+#       requests_per_day: null
+#       tokens_per_day: null
+#     notional_pricing: false
+#     capabilities:
+#       max_output_tokens_param: null
+#       max_output_tokens: null
+#       supports_temperature: null
+#       supports_system_role: null

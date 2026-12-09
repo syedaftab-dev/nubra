@@ -1,0 +1,141 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+from uuid import UUID
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from qdrant_client import AsyncQdrantClient, models
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
+
+from planner.api import create_app
+from planner.config import Settings
+from planner.infrastructure import (
+    DENSE_VECTOR_NAME,
+    DENSE_VECTOR_SIZE,
+    KNOWLEDGE_COLLECTION,
+    SPARSE_VECTOR_NAME,
+    Infrastructure,
+)
+
+
+@pytest.fixture
+def clients() -> tuple[AsyncMock, AsyncMock]:
+    redis = AsyncMock(spec=Redis)
+    # The redis-py command returns an awaitable without using async def.
+    redis.ping = AsyncMock(return_value=True)
+    qdrant = AsyncMock(spec=AsyncQdrantClient)
+    params = models.CollectionParams(
+        vectors={
+            DENSE_VECTOR_NAME: models.VectorParams(
+                size=DENSE_VECTOR_SIZE, distance=models.Distance.COSINE
+            )
+        },
+        sparse_vectors={SPARSE_VECTOR_NAME: models.SparseVectorParams()},
+    )
+    qdrant.get_collection.return_value = SimpleNamespace(
+        points_count=2, config=SimpleNamespace(params=params)
+    )
+    return redis, qdrant
+
+
+def test_liveness_and_client_lifecycle(clients: tuple[AsyncMock, AsyncMock]) -> None:
+    redis, qdrant = clients
+    redis.ping.side_effect = RedisConnectionError("offline")
+    settings = Settings.from_env({})
+    redis_factory = Mock(return_value=redis)
+    qdrant_factory = Mock(return_value=qdrant)
+    app = create_app(settings, redis_factory=redis_factory, qdrant_factory=qdrant_factory)
+
+    with TestClient(app) as client:
+        response = client.get("/healthz")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+        assert UUID(response.headers["X-Request-ID"]).version == 4
+        assert client.get("/healthz").headers["X-Request-ID"] != response.headers["X-Request-ID"]
+        redis.ping.assert_awaited_once()
+        qdrant.info.assert_awaited_once()
+        redis.aclose.assert_not_awaited()
+        qdrant.close.assert_not_awaited()
+
+    redis_factory.assert_called_once_with(settings)
+    qdrant_factory.assert_called_once_with(settings)
+    redis.aclose.assert_awaited_once()
+    qdrant.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected_error"),
+    [
+        ("ready", None),
+        ("redis_offline", "redis_unavailable"),
+        ("qdrant_offline", "qdrant_unavailable"),
+        ("collection_missing", "knowledge_index_unavailable"),
+        ("collection_empty", "knowledge_index_unavailable"),
+        ("collection_wrong_vectors", "knowledge_index_unavailable"),
+    ],
+)
+def test_readiness(
+    clients: tuple[AsyncMock, AsyncMock], condition: str, expected_error: str | None
+) -> None:
+    redis, qdrant = clients
+    if condition == "redis_offline":
+        redis.ping.side_effect = RedisConnectionError("offline")
+    elif condition == "qdrant_offline":
+        qdrant.info.side_effect = ResponseHandlingException(OSError("offline"))
+    elif condition == "collection_missing":
+        qdrant.get_collection.side_effect = UnexpectedResponse(
+            404, "Not Found", b"", httpx.Headers()
+        )
+    elif condition == "collection_empty":
+        qdrant.get_collection.return_value.points_count = 0
+    elif condition == "collection_wrong_vectors":
+        qdrant.get_collection.return_value.config.params.sparse_vectors = None
+
+    app = create_app(
+        Settings.from_env({}),
+        redis_factory=Mock(return_value=redis),
+        qdrant_factory=Mock(return_value=qdrant),
+    )
+    with TestClient(app) as client:
+        response = client.get("/readyz")
+    if expected_error is None:
+        assert response.status_code == 200
+        assert response.json() == {"status": "ready"}
+    else:
+        assert response.status_code == 503
+        error = response.json()["error"]
+        assert error["type"] == expected_error
+        assert error["message"]
+    if condition != "qdrant_offline":
+        qdrant.get_collection.assert_awaited_with(KNOWLEDGE_COLLECTION)
+
+
+def test_structured_http_error(clients: tuple[AsyncMock, AsyncMock]) -> None:
+    redis, qdrant = clients
+    app = create_app(
+        Settings.from_env({}),
+        redis_factory=Mock(return_value=redis),
+        qdrant_factory=Mock(return_value=qdrant),
+    )
+    with TestClient(app) as client:
+        response = client.post("/v1/plan")
+    assert response.status_code == 404
+    assert response.json() == {"error": {"type": "not_found", "message": "Not Found"}}
+    assert response.headers["X-Request-ID"]
+
+
+@pytest.mark.asyncio
+async def test_stalled_redis_probe_is_bounded(
+    clients: tuple[AsyncMock, AsyncMock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis, qdrant = clients
+    redis.ping.side_effect = asyncio.Event().wait
+    monkeypatch.setattr("planner.infrastructure.PROBE_TIMEOUT_S", 0.05)
+
+    status = await asyncio.wait_for(Infrastructure(redis, qdrant).readiness(), timeout=1)
+    assert not status.redis
+    assert status.qdrant and status.knowledge_index

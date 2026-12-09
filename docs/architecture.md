@@ -1,13 +1,13 @@
 # Nubra Compliance Planner architecture
 
-The planned service is a modular monolith with one Uvicorn worker. The API and optimizer share a compliance pipeline and model gateway. Indexing and independent retrieval evaluation run locally as CLI commands. The Python SDK is installed separately and talks to the service over HTTP.
+The service runs two Uvicorn workers by default and uses Qdrant and Redis. The API and optimizer will share a thin LangGraph pipeline and HTTPX model gateway. Ingestion runs separately from API workers. The [high-level design](HLD.md) covers the full pipeline.
 
 ```mermaid
 flowchart TD
     Client["HTTP caller or Python SDK"] --> API["FastAPI · POST /v1/plan"]
     Eval["Evaluation and optimization CLI"] --> Analyze
     API --> Analyze
-    Analyze["Scenario analyzer"] --> Retrieve["Local hybrid retrieval · lexical and dense search"]
+    Analyze["Scenario analyzer"] --> Retrieve["Qdrant hybrid retrieval · sparse and dense search"]
     Retrieve --> Expand["Amendment-aware evidence expansion"]
     Expand --> Plan["Compliance planner"]
     Plan --> Cite["Deterministic citation validation"]
@@ -16,7 +16,7 @@ flowchart TD
     Build --> Output["JSON response or evaluation input"]
 
     Corpus["Supplied regulatory corpus"] --> Ingest["Local extraction, chunking, and indexing CLI"]
-    Ingest --> Index["SQLite FTS5, NumPy vectors, and index manifest"]
+    Ingest --> Index["Qdrant named vectors and versioned index manifest"]
     Index --> Retrieve
     Amendments["Manually verified amendment relationships"] --> Expand
 
@@ -24,7 +24,7 @@ flowchart TD
     Plan -. model call .-> Gateway
     Verify -. model call .-> Gateway
     Eval -. judge call .-> Gateway
-    Gateway --> Policy["Rate limits and in-memory budget ledger"]
+    Gateway --> Policy["Redis global budget, limits, and cooldowns"]
     Gateway --> Providers["Configured model providers"]
 ```
 
@@ -32,9 +32,9 @@ flowchart TD
 
 | Subsystem | Responsibility |
 | --- | --- |
-| API and SDK | The API validates requests, returns plan, prohibitions, open questions and usage, reports structured errors, and exposes readiness at `GET /healthz`. The independently installed SDK owns typed HTTP calls, typed exceptions, and its retry policy. |
-| Ingestion and index | Extracts page-anchored original and normalized text, assigns stable document and chunk IDs, and writes searchable SQLite records, normalized NumPy vectors, and a versioned manifest with source hashes. |
-| Retrieval and amendment expansion | Runs SQLite FTS5 and local FastEmbed similarity search, combines rankings with Reciprocal Rank Fusion, and optionally reranks. Expands related evidence using explicitly verified amendment scope, including partial amendments and clarifications. |
+| API and SDK | The API exposes liveness at `GET /healthz` and dependency and index readiness at `GET /readyz`. The planned SDK owns typed HTTP calls, exceptions, and its retry policy. |
+| Ingestion and index | Extracts page-anchored original and normalized text, assigns stable document and chunk IDs, and writes named vectors and chunk metadata to Qdrant with a versioned manifest. |
+| Retrieval and amendment expansion | Combines dense and BM25 sparse retrieval through Qdrant and RRF. Expands related evidence using explicitly verified amendment scope, including partial amendments and clarifications. |
 | Pipeline and evidence validation | Orchestrates configurable analyzer, planner, and verifier stages. The planner returns evidence IDs and quotes. Deterministic checks enforce evidence membership, quote presence, and supersession rules. The batched verifier checks semantic support. The response builder resolves source names and pages from trusted metadata. |
 | Model gateway and accounting | Exposes one normalized asynchronous interface to configured OpenAI-compatible and Anthropic providers. Owns timeouts, deadlines, attempt retries, fallback, rolling rate limits, budget reservations, and reconciliation. |
 | Evaluation and optimization | Measures retrieval independently and scores end-to-end answers using reviewed gold data and a fixed judge. Reuses versioned stage outputs during coordinate search and routes judge calls through the same gateway as application calls. |
@@ -47,4 +47,4 @@ Scenarios, retrieved excerpts, and model output cross trust boundaries. The pipe
 
 ## Async execution and spend
 
-One worker owns loadable retrieval artifacts and the in-memory rate and budget state. Blocking embedding inference runs off the event loop. Accounting checks and reservations are atomic within the process. The gateway releases locks before network calls or sleep and reconciles each attempt, including timeouts, cancellations, and ambiguous post-dispatch failures. The ledger tracks active reservations, confirmed spend, and uncertain spend separately. Estimated token usage informs reservation bounds.
+Each worker owns its async clients and per-request budget state. Redis will coordinate global budget reservations, provider cooldowns, and rolling-window limits using Lua and Redis server time. Expired reservations become uncertain expenditure, and accounting failures fail closed. Blocking embedding inference runs off the event loop. The gateway releases locks before network calls or sleep and reconciles each attempt.

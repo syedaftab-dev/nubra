@@ -1,0 +1,10 @@
+# Only build inputs enter the context. Corpus, eval data, and credentials stay local.
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!README.md
+!planner/
+!planner/*.py
+!config/
+!config/models.yaml

@@ -1,0 +1,478 @@
+schema_version: 1
+review_status: draft_pending_human_review
+as_of_date: '2026-12-09'
+citation_page_basis: 1-based physical PDF page; DOCX converted PDF pages not assigned yet
+source_policy: Only supplied files. Authority rank is a routing hint, not a substitute for scope, effective date
+  and explicit amendment evidence.
+authority_rank:
+  SEBI: 3
+  NSE_circular_or_annexure: 2
+  NSE_faq: 1
+document_count: 16
+physical_pdf_pages: 596
+documents:
+- id: doc_01
+  filename: 01_SEBI_2025-02-04_Retail-Algo-Framework.pdf
+  issuer: SEBI
+  date: '2025-02-04'
+  date_kind: publication_or_parent_circular_date
+  document_type: circular
+  reference: SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/0000013
+  title: Safer participation of retail investors in algorithmic trading
+  page_count: 6
+  page_basis: physical_pdf
+  sha256: b9299765c9202d92ee5e3204ee0793ed09d3781dbe1a9e4edf0d2d0a4e304a92
+  size_bytes: 276141
+  authority_rank: 3
+  status: current_with_amendments
+  effective_date: null
+  supersedes: []
+  topics:
+  - retail_algo
+  - API
+  - broker
+  - black_box
+  - empanelment
+  priority_review_pages:
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  review_status: pending_human
+  applicability_note: Original §7 timeline changed by doc_02; all brokers from 2026-04-01.
+- id: doc_02
+  filename: 02_SEBI_2025-09-30_Glide-Path.pdf
+  issuer: SEBI
+  date: '2025-09-30'
+  date_kind: publication_or_parent_circular_date
+  document_type: circular
+  reference: SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/132
+  title: Extension of retail algo implementation timeline
+  page_count: 3
+  page_basis: physical_pdf
+  sha256: ac933526ebabaa3fe329d4eb561c9a13f0f37400a82eeb3d4ed9fffc502f4e1a
+  size_bytes: 399984
+  authority_rank: 3
+  status: current
+  effective_date: null
+  supersedes: []
+  topics:
+  - effective_dates
+  - glide_path
+  - broker
+  priority_review_pages:
+  - 1
+  - 2
+  review_status: pending_human
+  applicability_note: Milestone dates and 2026-04-01 all-broker applicability in §4–8; 29-Jul-2025 intermediate
+    circular not supplied.
+- id: doc_03
+  filename: 03_NSE_2025-05-05_Implementation-Standards.pdf
+  issuer: NSE
+  date: '2025-05-05'
+  date_kind: publication_or_parent_circular_date
+  document_type: circular
+  reference: NSE/INVG/67858
+  title: Implementation standards for safer retail algo participation
+  page_count: 6
+  page_basis: physical_pdf
+  sha256: 78689c4614ced66f14c785b82822d489a770fd2c5b4cdeadfc836600ba83989c
+  size_bytes: 151837
+  authority_rank: 2
+  status: current_with_overlaps
+  effective_date: null
+  supersedes: []
+  topics:
+  - API
+  - static_IP
+  - TOPS
+  - registration
+  - algo_provider
+  priority_review_pages:
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  review_status: pending_human
+  qa_note: 'Visual/text mismatch: p3 B.3 and p4 C.4/E.3; QA p1–6 supplied by Claude, not certified. Use visually
+    reviewed text overrides; never auto-trust OCR.'
+- id: doc_04
+  filename: 04_NSE_2025-07-22_Retail-Algo-Covering-Circular.pdf
+  issuer: NSE
+  date: '2025-07-22'
+  date_kind: publication_or_parent_circular_date
+  document_type: circular
+  reference: NSE/INVG/69255
+  title: Detailed operational modalities covering circular
+  page_count: 1
+  page_basis: physical_pdf
+  sha256: e659ea8507ccfcfb9c950034daaedc8dc5be556217934faac18b0048b5a8a56b
+  size_bytes: 82458
+  authority_rank: 2
+  status: current_with_amendments
+  effective_date: null
+  supersedes: []
+  topics:
+  - implementation
+  - operational_modalities
+  priority_review_pages:
+  - 1
+  review_status: pending_human
+- id: doc_05
+  filename: 05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf
+  issuer: NSE
+  date: '2025-07-22'
+  date_kind: publication_or_parent_circular_date
+  document_type: annexure
+  reference: NSE/INVG/69255 Annexure I
+  title: Detailed operational modalities
+  page_count: 16
+  page_basis: physical_pdf
+  sha256: cfcf2bd64317203958db57ccddbfc4fc6195580b6ba9ecf6b464a01dfe7ec021
+  size_bytes: 316303
+  authority_rank: 2
+  status: current_with_amendments
+  effective_date: null
+  supersedes: []
+  topics:
+  - registration
+  - tagging
+  - RMS
+  - testing
+  - hosting
+  - black_box
+  priority_review_pages:
+  - 2
+  - 3
+  - 5
+  - 6
+  - 9
+  - 10
+  - 11
+  - 15
+  review_status: pending_human
+- id: doc_06
+  filename: 06_NSE_2025-07-22_Annexure-2_Empanelment-Criteria.docx
+  issuer: NSE
+  date: '2025-07-22'
+  date_kind: publication_or_parent_circular_date
+  document_type: annexure
+  reference: NSE/INVG/69255 Annexure 2
+  title: Criteria for empanelment of algo provider
+  page_count: null
+  page_basis: pending_converted_pdf
+  sha256: e1076f1a50ad48796aee863e7e531cfde12fa42076245504ea66afe479a9ef2b
+  size_bytes: 19169
+  authority_rank: 2
+  status: current_with_amendments
+  effective_date: null
+  supersedes: []
+  topics:
+  - empanelment
+  - ISO
+  - VAPT
+  priority_review_pages: []
+  review_status: pending_human
+  qa_note: DOCX page count intentionally null; convert once, hash conversion, confirm citation convention. Use clause
+    anchors in registry.
+- id: doc_07
+  filename: 07_NSE_2025-07-22_Annexure-9_Client-Terms.docx
+  issuer: NSE
+  date: '2025-07-22'
+  date_kind: publication_or_parent_circular_date
+  document_type: annexure
+  reference: NSE/INVG/69255 Annexure 9
+  title: Client terms and conditions
+  page_count: null
+  page_basis: pending_converted_pdf
+  sha256: 8b1fdace591e0f7d1af1bc8addfad3edcd83b094b8d2f319dc03d392047ad801
+  size_bytes: 18819
+  authority_rank: 2
+  status: current_with_overlaps
+  effective_date: null
+  supersedes: []
+  topics:
+  - client_terms
+  - API
+  - client_obligations
+  priority_review_pages: []
+  review_status: pending_human
+  qa_note: DOCX page count intentionally null; convert once, hash conversion, confirm citation convention. Use clause
+    anchors in registry.
+- id: doc_08
+  filename: 08_NSE_2025-09-19_Corrigendum.pdf
+  issuer: NSE
+  date: '2025-09-19'
+  date_kind: publication_or_parent_circular_date
+  document_type: corrigendum
+  reference: NSE/INVG/70309
+  title: Corrigendum to detailed operational modalities
+  page_count: 4
+  page_basis: physical_pdf
+  sha256: f3f8967c33d2b81ce4b3365b2d46f57ba2ec2cf4c30eaa3506ec3e4dd28cd869
+  size_bytes: 169420
+  authority_rank: 2
+  status: current
+  effective_date: null
+  supersedes: []
+  topics:
+  - amendment
+  - empanelment
+  - ISO
+  - VAPT
+  - NNF_ID
+  priority_review_pages:
+  - 1
+  - 2
+  - 3
+  - 4
+  review_status: pending_human
+- id: doc_09
+  filename: 09_NSE_2025-11-03_Retail-Algo-FAQ.pdf
+  issuer: NSE
+  date: '2025-11-03'
+  date_kind: filename_date_unverified
+  document_type: faq
+  reference: null
+  title: Retail algo frequently asked questions
+  page_count: 3
+  page_basis: physical_pdf
+  sha256: 24a66ec9182659b95c8511b03b53ec60aa915709e9b99d6a8502593578d54331
+  size_bytes: 890844
+  authority_rank: 1
+  status: interpretive
+  effective_date: null
+  supersedes: []
+  topics:
+  - static_IP
+  - hosting
+  - black_box
+  - mock
+  - order_types
+  priority_review_pages:
+  - 1
+  - 2
+  - 3
+  review_status: pending_human
+- id: doc_10
+  filename: 10_NSE_2025-04-29_Trading-Software-Circular.pdf
+  issuer: NSE
+  date: '2025-04-29'
+  date_kind: publication_or_parent_circular_date
+  document_type: consolidated_circular
+  reference: NSE/MSD/67753
+  title: Consolidated circular for Non-Neat Frontend facility
+  page_count: 53
+  page_basis: physical_pdf
+  sha256: dd932131daff8210bd5c1c010c2f2c0b6318ed15372a9072878ffb1e9bf2957e
+  size_bytes: 982758
+  authority_rank: 2
+  status: superseded_version
+  effective_date: null
+  supersedes: []
+  topics:
+  - NNF
+  - software
+  - algo
+  priority_review_pages:
+  - 1
+  review_status: pending_human
+- id: doc_11
+  filename: 11_NSE_2026-04-30_Trading-Software-Circular.pdf
+  issuer: NSE
+  date: '2026-04-30'
+  date_kind: publication_or_parent_circular_date
+  document_type: consolidated_circular
+  reference: NSE/INVG/73992
+  title: Consolidated circular for Non-Neat Frontend facility
+  page_count: 74
+  page_basis: physical_pdf
+  sha256: 6c3385a4986a808d409d92cd81ab2b3426f0cb2d460f2f6d610ba9f9d07627b8
+  size_bytes: 1600442
+  authority_rank: 2
+  status: current_with_clarifications
+  effective_date: null
+  supersedes:
+  - doc_10
+  topics:
+  - NNF
+  - API
+  - TOPS
+  - registration
+  - hosting
+  - audit
+  - mock
+  - black_box
+  priority_review_pages:
+  - 1
+  - 21
+  - 40
+  - 41
+  - 42
+  - 43
+  - 45
+  - 46
+  - 47
+  - 52
+  review_status: pending_human
+- id: doc_12
+  filename: 12_NSE_2026-11-20_Static-IP-Undertaking.pdf
+  issuer: NSE
+  date: '2026-11-20'
+  date_kind: publication_or_parent_circular_date
+  document_type: circular
+  reference: NSE/INSP/77559
+  title: 'Compliance with retail algo guidelines: tech-savvy retail investors'
+  page_count: 3
+  page_basis: physical_pdf
+  sha256: fd519ee6b05d378ff08a1c4f5570114d251a81d64d0fa0659052ddb0fabaedc2
+  size_bytes: 361520
+  authority_rank: 2
+  status: current
+  effective_date: '2026-11-20'
+  supersedes: []
+  topics:
+  - static_IP
+  - undertaking
+  - penalties
+  - hosting
+  priority_review_pages:
+  - 1
+  - 2
+  review_status: pending_human
+- id: doc_13
+  filename: 13_SEBI_RA-Regulations_as-of-2025-11-25.pdf
+  issuer: SEBI
+  date: '2025-11-25'
+  date_kind: version_cutoff
+  document_type: consolidated_regulations
+  reference: LAD-NRO/GN/2014-15/07/1414
+  title: Research Analysts Regulations 2014, amended up to 25 Nov 2025
+  page_count: 38
+  page_basis: physical_pdf
+  sha256: 7a601500f89feaa003f04946f1fc0172147b53e65c9bfa41ebec7ca06cb492e5
+  size_bytes: 1022055
+  authority_rank: 3
+  status: historical_version
+  effective_date: null
+  supersedes: []
+  topics:
+  - RA
+  - registration
+  - records
+  - fees
+  - footnotes
+  priority_review_pages:
+  - 10
+  - 11
+  - 20
+  - 21
+  - 22
+  - 23
+  review_status: pending_human
+  qa_note: Historical footnotes are non-operative; preserve amendment effective-date notes. Doc 14 changes relevant
+    here effective 2026-11-09.
+- id: doc_14
+  filename: 14_SEBI_RA-Regulations_as-of-2026-10-10.pdf
+  issuer: SEBI
+  date: '2026-10-10'
+  date_kind: version_cutoff
+  document_type: consolidated_regulations
+  reference: LAD-NRO/GN/2014-15/07/1414
+  title: Research Analysts Regulations 2014, amended up to 10 Oct 2026
+  page_count: 38
+  page_basis: physical_pdf
+  sha256: 6742f804494b7304adb860fa1c27d050e54c260efa2da37fb972d41e9de64bbf
+  size_bytes: 1023482
+  authority_rank: 3
+  status: current_version
+  effective_date: null
+  supersedes: []
+  topics:
+  - RA
+  - records
+  - institutional_investors
+  - footnotes
+  - segregation
+  priority_review_pages:
+  - 2
+  - 20
+  - 21
+  - 22
+  - 23
+  review_status: pending_human
+  qa_note: Historical footnotes are non-operative; preserve amendment effective-date notes. Doc 14 changes relevant
+    here effective 2026-11-09.
+- id: doc_15
+  filename: 15_SEBI_2026-02-06_RA-Master-Circular.pdf
+  issuer: SEBI
+  date: '2026-02-06'
+  date_kind: publication_or_parent_circular_date
+  document_type: master_circular
+  reference: HO/38/12/11(1)2026-MIRSD-POD/I/4360/2026
+  title: Master Circular for Research Analysts
+  page_count: 107
+  page_basis: physical_pdf
+  sha256: a5f6855f6c036b7f29ea82db4bcdc62fbf35c17fd79a65fd3bbfc52d9c2a2742
+  size_bytes: 1649417
+  authority_rank: 3
+  status: current_with_overlaps
+  effective_date: null
+  supersedes: []
+  topics:
+  - RA
+  - fees
+  - deposit
+  - consent
+  - KYC
+  - audit
+  - segregation
+  priority_review_pages:
+  - 1
+  - 6
+  - 7
+  - 13
+  - 14
+  - 15
+  - 16
+  - 17
+  - 18
+  - 60
+  - 97
+  - 98
+  review_status: pending_human
+- id: doc_16
+  filename: 16_SEBI_2026-06_Trading-Software-and-2FA.pdf
+  issuer: SEBI
+  date: 2026-06
+  date_kind: filename_month_unverified
+  document_type: revision_marked_chapter
+  reference: null
+  title: 'Chapter 2: Trading Software and Technology'
+  page_count: 244
+  page_basis: physical_pdf
+  sha256: f7452a67f9478074a682e0a53f09def149f9f74e589611163e2ac4d375fecded
+  size_bytes: 2665233
+  authority_rank: 3
+  status: revision_status_unverified
+  effective_date: null
+  supersedes: []
+  topics:
+  - trading_software
+  - algo
+  - 2FA
+  - audit
+  - STP
+  priority_review_pages:
+  - 46
+  - 47
+  - 48
+  - 49
+  - 50
+  - 123
+  - 151
+  review_status: pending_human
+  qa_note: Revision-marked text and merged clauses; exclude unreviewed revision-marked passages from operative citations.
+    Date derived from filename only.

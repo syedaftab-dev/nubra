@@ -1,0 +1,362 @@
+schema_version: 1
+review_status: draft_pending_human_review
+as_of_date: '2026-12-09'
+semantics:
+  direction: source modifies/clarifies target
+  activation: Only human-approved edges may enforce rejection; use effective date and exact affected section, not
+    whole page when mixed. Null effective dates need review, not automatic precedence.
+  conflicts: conflicts and overlaps expand evidence, never imply a repeal.
+amendments:
+- id: a01
+  source: doc_02
+  target: doc_01
+  kind: amended_part
+  source_pages:
+  - 1
+  - 2
+  target_pages:
+  - 6
+  affected_sections:
+  - 7(b)
+  effective: '2025-09-30'
+  note: Timeline revision issued 30 Sep 2025; universal applicability from 1 Apr 2026, with earlier glide milestones.
+    Effective field refers to timeline revision, not universal go-live.
+  evidence:
+  - document_id: doc_02
+    page: 2
+    quote: will be applicable for all stock brokers.
+    source_check: text_match_pending_visual
+    text_layer_match: true
+    section: '8'
+  review_status: pending_human
+- id: a02
+  source: doc_02
+  target: doc_04
+  kind: amended_part
+  source_pages:
+  - 1
+  - 2
+  target_pages:
+  - 1
+  affected_sections:
+  - implementation date
+  effective: '2025-09-30'
+  note: Timeline revision issued 30 Sep 2025; original 1-Aug-2025 covering date no longer controls universal applicability
+    from 1 Apr 2026.
+  evidence:
+  - document_id: doc_02
+    page: 2
+    quote: W.e.f. April 01, 2026, algo framework specified in circular dated February 04, 2025
+    source_check: text_match_pending_visual
+    text_layer_match: true
+    section: '8'
+  review_status: pending_human
+- id: a03
+  source: doc_08
+  target: doc_05
+  kind: amended_part
+  source_pages:
+  - 1
+  target_pages:
+  - 2
+  - 3
+  affected_sections:
+  - 2.1 table point 5
+  - 2.4.1.1
+  effective: '2025-09-19'
+  note: Revised identification/classification; do not invalidate other page provisions.
+  evidence:
+  - document_id: doc_08
+    page: 1
+    quote: 'shall stand revised and these paras shall be read as under:'
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  review_status: pending_human
+- id: a04
+  source: doc_08
+  target: doc_06
+  kind: amended_part
+  source_pages:
+  - 3
+  target_pages: []
+  affected_sections:
+  - Annexure 2 point 6
+  - Annexure 2 point 13
+  effective: '2025-09-19'
+  note: Point 6 ISO and provisional deadline; point 13 cyber declaration and VAPT. DOCX pages pending.
+  evidence:
+  - document_id: doc_08
+    page: 3
+    quote: provisional empanelment subject to completion of the ISO certification within 3 months
+    source_check: text_match_pending_visual
+    text_layer_match: true
+    section: '4.1'
+  - document_id: doc_08
+    page: 3
+    quote: Declaration of any cyber / adverse technical incident for the previous 3 years
+    source_check: text_match_pending_visual
+    text_layer_match: true
+    section: '4.2'
+  review_status: pending_human
+- id: a05
+  source: doc_08
+  target: doc_05
+  kind: clarified
+  source_pages:
+  - 1
+  - 2
+  - 3
+  - 4
+  target_pages:
+  - 5
+  - 6
+  affected_sections:
+  - 6.2.1 Annexure 1 undertaking
+  - 6.2.3 Annexure 3 application
+  - Annexure 4 auditor certificate
+  effective: '2025-09-19'
+  note: 08 revises the referenced annexures, not the entire body of doc 05. Annexures 1/3/4 originals not separately
+    supplied; do not invent target pages.
+  evidence:
+  - document_id: doc_08
+    page: 2
+    quote: Algo Providers do not interface with NSEIL’s trading system directly
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  - document_id: doc_08
+    page: 3
+    quote: FINANCIAL DETAILS of Annexure 3 to be read as
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  review_status: pending_human
+- id: a06
+  source: doc_11
+  target: doc_10
+  kind: superseded_whole
+  source_pages:
+  - 1
+  target_pages: []
+  affected_sections:
+  - NNF consolidated version
+  effective: '2026-04-30'
+  note: Explicit replacement of 2025 NNF consolidation; savings and no-rescission language preserved, historical
+    actions unaffected.
+  evidence:
+  - document_id: doc_11
+    page: 1
+    quote: This consolidated circular replaces earlier consolidated circular NSE/MSD/67753 dated April 29, 2025
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  review_status: pending_human
+- id: a07
+  source: doc_14
+  target: doc_13
+  kind: amended_part
+  source_pages:
+  - 2
+  - 21
+  target_pages:
+  - 2
+  - 21
+  affected_sections:
+  - Regulation 2(1)(ia)
+  - Regulation 25(1)(vii)
+  effective: '2026-11-09'
+  note: Later consolidated version adds institutional investor definition and call recording exemption. Not a repeal
+    of all RA rules.
+  evidence:
+  - document_id: doc_14
+    page: 2
+    quote: w.e.f. 09-11-2026.
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  - document_id: doc_14
+    page: 21
+    quote: clients which are institutional investors shall not be mandatory.
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  review_status: pending_human
+- id: a08
+  source: doc_12
+  target: doc_05
+  kind: clarified
+  source_pages:
+  - 1
+  - 2
+  target_pages:
+  - 15
+  affected_sections:
+  - 14 hosting
+  effective: '2026-11-20'
+  note: Genuinely self-developed client-end static IP exception and required undertaking; broker hosting baseline
+    retained.
+  evidence:
+  - document_id: doc_12
+    page: 1
+    quote: Tech Savvy client is required to host the Algo using a static IP at their end
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  - document_id: doc_12
+    page: 2
+    quote: shall take an undertaking
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  review_status: pending_human
+- id: a09
+  source: doc_12
+  target: doc_11
+  kind: clarified
+  source_pages:
+  - 1
+  - 2
+  target_pages:
+  - 41
+  - 46
+  - 52
+  affected_sections:
+  - 8.3.2.1 item 5
+  - 8.4.8.16
+  - '8.9'
+  effective: '2026-11-20'
+  note: Later targeted client static-IP clarification; no non-tech-savvy client static-IP access. Review exact overlap
+    before excluding any source.
+  evidence:
+  - document_id: doc_12
+    page: 2
+    quote: provide Static IP access to retail clients who do not fall under the category
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  review_status: pending_human
+- id: a10
+  source: doc_11
+  target: doc_05
+  kind: clarified
+  source_pages:
+  - 21
+  target_pages:
+  - 15
+  affected_sections:
+  - 12.1 monthly mock
+  effective: '2026-04-30'
+  note: Newer consolidated circular explicitly exempts individual tech-savvy client from personal monthly participation;
+    broker requirements remain.
+  evidence:
+  - document_id: doc_11
+    page: 21
+    quote: client is not required to participate in the monthly mock trading sessions
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  review_status: pending_human
+- id: a11
+  source: doc_14
+  target: doc_15
+  kind: clarified
+  source_pages:
+  - 21
+  target_pages:
+  - 17
+  - 18
+  - 97
+  affected_sections:
+  - Regulation 25(1)(vii) institutional call recordings
+  effective: '2026-11-09'
+  note: Later regulation controls incompatible call-recording wording; not an explicit amendment of the master circular
+    itself. Other record maintenance continues. Scope limited to institutional investor call recordings.
+  evidence:
+  - document_id: doc_14
+    page: 21
+    quote: requirement to maintain call recordings of communications with clients which are institutional investors
+      shall not be mandatory.
+    source_check: text_match_pending_visual
+    text_layer_match: true
+  review_status: pending_human
+conflicts:
+- id: c01
+  anchors:
+  - document_id: doc_03
+    page: 3
+    section: B.3
+  - document_id: doc_11
+    page: 42
+    section: 8.3.2.2 items 2 and 3
+  - document_id: doc_11
+    page: 45
+    section: 8.4.7
+  - document_id: doc_01
+    page: 2
+    section: I(c)
+  note: 03 visible wording is wouldn’t require; 11 p42 visible wording is would require. 11 p45 explicitly gives
+    generic ID for unregistered client algos.
+  resolution_policy: Give established threshold and generic tagging; disclose exact inconsistent wording and ask
+    exchange about administrative generic registration, not claim all below-threshold algos need individual registration.
+  review_status: pending_human
+- id: c02
+  anchors:
+  - document_id: doc_03
+    page: 4
+    section: C.4
+  - document_id: doc_12
+    page: 1
+    section: '1'
+  - document_id: doc_12
+    page: 2
+    section: 2–4
+  note: 03 includes third-party-developed algos in tech-savvy category; 12 requires self-development for client
+    static IP.
+  resolution_policy: Use 12 for static-IP access, no misclassification. Mixed/co-developed boundary may need confirmation.
+  review_status: pending_human
+- id: c03
+  anchors:
+  - document_id: doc_03
+    page: 2
+    section: A.5
+  - document_id: doc_09
+    page: 1
+    section: disclaimer
+  - document_id: doc_09
+    page: 2
+    section: Q3
+  - document_id: doc_09
+    page: 3
+    section: Q6/Q10
+  - document_id: doc_11
+    page: 41
+    section: 8.3.2.1 item 5
+  - document_id: doc_12
+    page: 2
+    section: '2'
+  note: Earlier general wording vs specific static IP clarification.
+  resolution_policy: Circulars control over FAQ; newer 12 expressly restricts client-end static IP to qualifying
+    clients. Do not treat a vendor IP as automatically approved.
+  review_status: pending_human
+- id: c04
+  anchors:
+  - document_id: doc_05
+    page: 15
+    section: '12.1'
+  - document_id: doc_09
+    page: 3
+    section: Q9
+  - document_id: doc_11
+    page: 21
+    section: '3.2'
+  note: Mock participation discrepancy is addressed explicitly in later 11 p21.
+  resolution_policy: Do not score as inherently unsettled; distinguish individual participation from member testing.
+  review_status: pending_human
+- id: c05
+  anchors:
+  - document_id: doc_03
+    page: 3
+    section: B.3
+  - document_id: doc_11
+    page: 40
+    section: '8.3'
+  - document_id: doc_11
+    page: 41
+    section: 8.3.2.1
+  - document_id: doc_11
+    page: 42
+    section: 8.3.2.2
+  note: 11 consolidates standards; only 10 explicitly replaced in 11 p1.
+  resolution_policy: Treat as overlapping evidence, not blanket repeal of 03.
+  review_status: pending_human
