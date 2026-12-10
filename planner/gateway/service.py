@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from planner.gateway.accounting import (
     BudgetReservation,
     BudgetStore,
+    DispatchRateLimiter,
     RateAdmission,
     RateLimiter,
     UsageBudgetStore,
@@ -475,17 +476,25 @@ class ModelGateway:
         schema: type[T] | None,
     ) -> tuple[LLMResponse, T | None]:
         self._remaining(request.deadline)
-        try:
-            admission = await self.limiter.acquire(
-                prepared.model.quota_group,
-                prepared.model.limits,
-                prepared.input_tokens + prepared.output_tokens,
-            )
-        except GatewayError:
-            raise
-        except Exception:
-            self._accounting_failed = True
-            raise GatewayError("accounting_unavailable") from None
+        while True:
+            self._remaining(request.deadline)
+            try:
+                admission = await self.limiter.acquire(
+                    prepared.model.quota_group,
+                    prepared.model.limits,
+                    prepared.input_tokens + prepared.output_tokens,
+                )
+                break
+            except GatewayError as error:
+                if error.code != "rate_limited" or error.retry_after is None:
+                    raise
+                delay = error.retry_after
+                jitter = min(0.1, max(0.0, self._remaining(request.deadline) - delay) / 2)
+                if not await self._wait(delay + self._jitter(0, jitter), request.deadline):
+                    raise GatewayError("deadline_exceeded") from None
+            except Exception:
+                self._accounting_failed = True
+                raise GatewayError("accounting_unavailable") from None
         reservation = None
         number = None
         started = self._clock()
@@ -504,6 +513,9 @@ class ModelGateway:
             except Exception:
                 self._accounting_failed = True
                 raise GatewayError("accounting_unavailable") from None
+            self._remaining(request.deadline)
+            if isinstance(self.limiter, DispatchRateLimiter):
+                await self.limiter.mark_dispatched(admission)
             time_limit = min(self._remaining(request.deadline), self._timeout)
             number = request.context.next_attempt()
             try:
@@ -611,7 +623,16 @@ class ModelGateway:
                     admission,
                     reservation,
                     attempt,
-                    inputs + outputs if reported else None,
+                    inputs + outputs
+                    if reported
+                    else (
+                        max(
+                            prepared.input_tokens + prepared.output_tokens,
+                            (inputs or 0) + (outputs or 0),
+                        )
+                        if inputs is not None or outputs is not None
+                        else None
+                    ),
                     confirmed,
                     uncertain,
                 )

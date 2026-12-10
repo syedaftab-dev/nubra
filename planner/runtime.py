@@ -11,7 +11,7 @@ from planner.amendments import AmendmentResolver
 from planner.config import ModelRegistry, Settings
 from planner.embeddings import LocalEmbeddings
 from planner.gateway import ModelGateway
-from planner.gateway.accounting import BudgetStore, InMemoryRateLimiter
+from planner.gateway.accounting import BudgetStore, RateLimiter
 from planner.gateway.routing import PipelineConfig, resolve_registry
 from planner.mock_models import DEMO_MODEL, mock_completion
 from planner.retrieval import Retriever
@@ -32,7 +32,7 @@ class PlanRuntime:
 
 
 def build_mock_runtime(
-    settings: Settings, qdrant: AsyncQdrantClient, budgets: BudgetStore
+    settings: Settings, qdrant: AsyncQdrantClient, budgets: BudgetStore, limiter: RateLimiter
 ) -> PlanRuntime:
     resolver = AmendmentResolver.load()
     retriever = Retriever(qdrant, LocalEmbeddings(Path("data/processed/models")))
@@ -46,8 +46,15 @@ def build_mock_runtime(
                     "api_key_env": "MOCK_TOKEN",
                     "model": DEMO_MODEL,
                     "context_window": 262144,
-                    "price_per_million_tokens": {"input": 0, "output": 0},
-                    "limits": {"requests_per_minute": 600, "tokens_per_minute": 4_000_000},
+                    "price_per_million_tokens": {
+                        "input": settings.mock_token_price,
+                        "output": settings.mock_token_price,
+                    },
+                    "notional_pricing": bool(settings.mock_token_price),
+                    "limits": {
+                        "requests_per_minute": settings.mock_rpm,
+                        "tokens_per_minute": settings.mock_tpm,
+                    },
                 }
             ]
         }
@@ -63,7 +70,7 @@ def build_mock_runtime(
     gateway = ModelGateway(
         resolve_registry(registry, {"MOCK_TOKEN": "local-mock-transport"}),
         budgets,
-        InMemoryRateLimiter(),
+        limiter,
         pipeline=pipeline,
         transport=httpx.MockTransport(mock_completion),
     )

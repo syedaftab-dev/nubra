@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from http import HTTPStatus
+from os import getpid
 from time import monotonic, perf_counter
 from uuid import uuid4
 
@@ -20,9 +21,10 @@ from starlette.responses import JSONResponse, Response
 
 from planner.config import Settings
 from planner.gateway import RequestContext
-from planner.gateway.accounting import BudgetStore, RequestBudget
+from planner.gateway.accounting import BudgetStore, RateLimiter, RequestBudget
 from planner.gateway.contracts import GatewayError
 from planner.gateway.redis_budget import RedisBudgetStore
+from planner.gateway.redis_rate import RedisRateLimiter
 from planner.infrastructure import Infrastructure, create_qdrant_client, create_redis_client
 from planner.plan_api import LedgerUsage, PlanRequest, PlanResponse, assemble_response
 from planner.runtime import PlanRuntime, build_mock_runtime
@@ -52,15 +54,13 @@ def create_app(
     *,
     redis_factory: Callable[[Settings], Redis] = create_redis_client,
     qdrant_factory: Callable[[Settings], AsyncQdrantClient] = create_qdrant_client,
-    mock_runtime_factory: Callable[[Settings, AsyncQdrantClient, BudgetStore], PlanRuntime] = (
-        build_mock_runtime
-    ),
+    mock_runtime_factory: Callable[
+        [Settings, AsyncQdrantClient, BudgetStore, RateLimiter], PlanRuntime
+    ] = (build_mock_runtime),
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         config = settings if settings is not None else Settings.from_env()
-        if config.plan_mode != "disabled" and config.workers != 1:
-            raise RuntimeError("Planning with the worker-local rate limiter requires WORKERS=1.")
         if config.plan_mode == "live":
             raise RuntimeError(
                 "External regulatory inference requires confirmed processing permission."
@@ -79,7 +79,14 @@ def create_app(
             app.state.budget_store = budgets
             runtime = None
             if config.plan_mode == "mock":
-                runtime = mock_runtime_factory(config, qdrant, budgets)
+                limiter = RedisRateLimiter(redis, namespace=config.rate_limit_namespace)
+                runtime = mock_runtime_factory(config, qdrant, budgets, limiter)
+                if config.workers > 1 and not (
+                    isinstance(runtime.gateway.budgets, RedisBudgetStore)
+                    and isinstance(runtime.gateway.limiter, RedisRateLimiter)
+                ):
+                    await runtime.gateway.aclose()
+                    raise RuntimeError("Multiple workers require Redis budget and rate accounting.")
                 await stack.enter_async_context(runtime.gateway)
                 try:
                     async with asyncio.timeout(30):
@@ -219,6 +226,7 @@ def create_app(
                     "model_attempt",
                     request_id=context.request_id,
                     mode=config.plan_mode,
+                    worker_pid=getpid(),
                     stage=attempt.stage,
                     model_id=attempt.model_id,
                     attempt=attempt.attempt_number,

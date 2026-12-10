@@ -39,6 +39,9 @@ async def ledger():
         yield first, second, namespace
     finally:
         prefix = f"nubra:budget:{{{namespace}}}"
+        quota_keys = [key async for key in first.scan_iter(match=f"nubra:rate:{{{namespace}:*}}:*")]
+        if quota_keys:
+            await first.delete(*quota_keys)
         await first.delete(
             *(f"{prefix}:{suffix}" for suffix in ("totals", "active", "expiry", "expired"))
         )
@@ -239,6 +242,7 @@ async def test_api_gateway_and_usage_share_redis_ledger(ledger, clients, monkeyp
         redis_url=REDIS_URL,
         total_budget_usd=Decimal(1),
         budget_ledger_namespace=namespace,
+        rate_limit_namespace=namespace,
         plan_mode="mock",
         workers=1,
     )

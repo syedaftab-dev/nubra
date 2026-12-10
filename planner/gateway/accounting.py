@@ -128,6 +128,7 @@ class InMemoryBudgetStore:
 class RateAdmission:
     group: str
     id: str
+    admitted_at_ms: int | None = None
 
 
 class RateLimiter(Protocol):
@@ -136,6 +137,11 @@ class RateLimiter(Protocol):
     async def reconcile(
         self, admission: RateAdmission, *, dispatched: bool, tokens: int | None
     ) -> None: ...
+
+
+@runtime_checkable
+class DispatchRateLimiter(RateLimiter, Protocol):
+    async def mark_dispatched(self, admission: RateAdmission) -> None: ...
 
 
 @dataclass

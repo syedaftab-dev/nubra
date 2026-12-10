@@ -21,15 +21,15 @@ from planner.workflow import compile_workflow
 clients = test_api.clients
 
 
-def app_for(clients, provider, *, price=0, embedding_error=None):
+def app_for(clients, provider, *, price=0, embedding_error=None, workers=1):
     redis, qdrant = clients
-    settings = Settings(plan_mode="mock", workers=1)
+    settings = Settings(plan_mode="mock", workers=workers)
     hit = chunk("live", "old", 2)
     qdrant.query_points.return_value = SimpleNamespace(
         points=[models.ScoredPoint(id=1, version=0, score=1.0, payload=hit.model_dump())]
     )
 
-    def factory(config, client, _budgets):
+    def factory(config, client, _budgets, _limiter):
         embeddings = AsyncMock()
         embeddings.query.return_value = ([1.0], models.SparseVector(indices=[1], values=[1.0]))
         embeddings.query.side_effect = embedding_error
@@ -188,8 +188,7 @@ def test_health_and_readiness_report_embedding_failure(clients):
 @pytest.mark.parametrize(
     ("mode", "workers", "error"),
     [
-        ("mock", 2, "WORKERS=1"),
-        ("live", 2, "WORKERS=1"),
+        ("live", 2, "processing permission"),
         ("live", 1, "processing permission"),
     ],
 )
@@ -198,4 +197,10 @@ def test_unsafe_startup_is_rejected(mode, workers, error):
         pytest.raises(RuntimeError, match=error),
         TestClient(create_app(Settings(plan_mode=mode, workers=workers))),
     ):
+        pytest.fail("Unsafe runtime started")
+
+
+def test_multiple_workers_reject_local_accounting(clients):
+    app, _ = app_for(clients, normal_provider, workers=2)
+    with pytest.raises(RuntimeError, match="Redis budget and rate"), TestClient(app):
         pytest.fail("Unsafe runtime started")

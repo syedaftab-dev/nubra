@@ -49,6 +49,12 @@ class Settings(BaseModel):
     budget_ledger_namespace: str = Field(
         "runtime", pattern=r"^[A-Za-z0-9_:-]{1,80}$", validation_alias="BUDGET_LEDGER_NAMESPACE"
     )
+    rate_limit_namespace: str = Field(
+        "runtime", pattern=r"^[A-Za-z0-9_:-]{1,80}$", validation_alias="RATE_LIMIT_NAMESPACE"
+    )
+    mock_rpm: PositiveInt = Field(600, validation_alias="MOCK_RPM")
+    mock_tpm: PositiveInt = Field(4_000_000, validation_alias="MOCK_TPM")
+    mock_token_price: Money = Field(Decimal(0), validation_alias="MOCK_TOKEN_PRICE")
     qdrant_url: AnyHttpUrl = Field(
         AnyHttpUrl("http://qdrant:6333"), validation_alias="QDRANT_URL", repr=False
     )
