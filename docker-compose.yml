@@ -19,8 +19,12 @@ services:
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
       AS_OF_DATE: ${AS_OF_DATE:-}
     depends_on:
-      - qdrant
-      - redis
+      qdrant:
+        condition: service_started
+      redis:
+        condition: service_started
+      ingest:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -39,14 +43,15 @@ services:
       - redis_data:/data
 
   ingest:
-    profiles: ["ingestion"]
     build:
       context: .
       target: ingestion
+    command: ["bootstrap"]
     depends_on:
       - qdrant
     environment:
       QDRANT_URL: http://qdrant:6333
+      HF_HUB_OFFLINE: "1"
     volumes:
       - ./data/raw:/app/data/raw:ro
       - ./data/processed:/app/data/processed

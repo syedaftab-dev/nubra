@@ -6,7 +6,7 @@ import asyncio
 import json
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict, dataclass
 from importlib.metadata import version
 from itertools import groupby
@@ -49,6 +49,7 @@ from planner.knowledge import (
 )
 
 CHUNKER_VERSION = 2
+REVIEW_METADATA_VERSION = 1
 SECTION = re.compile(r"(?m)^\s*((?:\d+\.)+\d+[.)]?|[A-Z]\.\d+[.)]?)\s+")
 
 
@@ -167,11 +168,54 @@ class CorpusPlan:
     input_identity: dict
 
 
+def source_layout(sources: list[Source]) -> str:
+    return fingerprint(
+        [(row.id, row.filename, row.sha256, row.document_type, row.page_count) for row in sources]
+    )
+
+
+def review_identity(paths: CorpusPaths, sources: list[Source]) -> dict:
+    return {
+        "corpus_manifest_sha256": digest(paths.manifest),
+        "amendments_sha256": validate_amendments(paths.amendments, sources),
+        "page_qa_checklist_sha256": digest(paths.checklist),
+        "review_metadata_version": REVIEW_METADATA_VERSION,
+        "source_layout": source_layout(sources),
+    }
+
+
+def chunker_identity(config: ChunkConfig) -> dict:
+    return {
+        **asdict(config),
+        "version": CHUNKER_VERSION,
+        "splitter_version": version("langchain-text-splitters"),
+    }
+
+
+def review_payload(payload: dict, source: Source, checklist: dict[tuple[str, int], dict]) -> dict:
+    page = checklist.get((source.id, payload["page"]), {})
+    return {
+        **payload,
+        "document_status": source.status,
+        "issuer": source.issuer,
+        "authority_rank": source.authority_rank,
+        "source_date": source.date,
+        "source_date_kind": source.date_kind,
+        "source_effective_date": source.effective_date,
+        "source_review_status": source.review_status,
+        "source_reviewer": source.reviewer,
+        "source_review_date": source.review_date,
+        "page_review_status": page.get("status"),
+        "page_reviewer": page.get("reviewer") or None,
+        "page_review_date": page.get("review_date") or None,
+    }
+
+
 def prepare_plan(
     paths: CorpusPaths, config: ChunkConfig, embedder: LocalEmbeddings, ocr_mode: str
 ) -> CorpusPlan:
     sources = load_sources(paths.raw, paths.manifest)
-    amendments_hash = validate_amendments(paths.amendments, sources)
+    reviews = review_identity(paths, sources)
     checklist = load_qa_checklist(paths.checklist)
     tools = LocalTools.discover()
     converted = {}
@@ -183,18 +227,12 @@ def prepare_plan(
             except InputError as exc:
                 blocked[source.id] = str(exc)
     identity = {
-        "corpus_manifest_sha256": digest(paths.manifest),
+        **reviews,
         "source_hashes": {source.id: source.sha256 for source in sources},
-        "amendments_sha256": amendments_hash,
-        "page_qa_checklist_sha256": digest(paths.checklist),
         "converted_sha256": {doc: digest(path) for doc, path in converted.items()},
         "document_blockers": blocked,
         "extraction": extraction_identity(tools, ocr_mode),
-        "chunker": {
-            **asdict(config),
-            "version": CHUNKER_VERSION,
-            "splitter_version": version("langchain-text-splitters"),
-        },
+        "chunker": chunker_identity(config),
         "embedding": embedder.identity(),
         "metadata_schema_version": INDEX_SCHEMA,
     }
@@ -240,13 +278,11 @@ async def publish_alias(client: AsyncQdrantClient, alias: str, collection: str) 
         raise RuntimeError("Qdrant did not publish the alias")
 
 
-async def build_index(
+async def publish_points(
     client: AsyncQdrantClient,
-    embedder: LocalEmbeddings,
-    chunks: list[Document],
+    batches: AsyncIterator[list[models.PointStruct]],
     manifest: IndexManifest,
     alias: str,
-    batch_size: int,
 ) -> None:
     collection = manifest.collection
     if not await client.create_collection(
@@ -269,20 +305,7 @@ async def build_index(
         ("regulatory_status", models.PayloadSchemaType.KEYWORD),
     ):
         await client.create_payload_index(collection, field, field_schema=field_type, wait=True)
-    # Batch only the documents. Evaluation data is never passed to this job.
-    for offset in range(0, len(chunks), batch_size):
-        batch = chunks[offset : offset + batch_size]
-        vectors = await asyncio.to_thread(
-            embedder.passage_batch, [chunk.page_content for chunk in batch]
-        )
-        points = [
-            models.PointStruct(
-                id=point_id(chunk.metadata["chunk_id"]),
-                vector={DENSE_VECTOR_NAME: dense, SPARSE_VECTOR_NAME: sparse},
-                payload={**chunk.metadata, "retrieval_text": chunk.page_content},
-            )
-            for chunk, (dense, sparse) in zip(batch, vectors, strict=True)
-        ]
+    async for points in batches:
         update = await client.upsert(collection, points, wait=True)
         if update.status != models.UpdateStatus.COMPLETED:
             raise RuntimeError("Qdrant did not finish a staging upsert")
@@ -295,6 +318,32 @@ async def build_index(
     if collection_manifest(await client.get_collection(collection)) != manifest:
         raise RuntimeError("Staging collection failed manifest or vector validation")
     await publish_alias(client, alias, collection)
+
+
+async def build_index(
+    client: AsyncQdrantClient,
+    embedder: LocalEmbeddings,
+    chunks: list[Document],
+    manifest: IndexManifest,
+    alias: str,
+    batch_size: int,
+) -> None:
+    async def embedded_batches() -> AsyncIterator[list[models.PointStruct]]:
+        for offset in range(0, len(chunks), batch_size):
+            batch = chunks[offset : offset + batch_size]
+            vectors = await asyncio.to_thread(
+                embedder.passage_batch, [chunk.page_content for chunk in batch]
+            )
+            yield [
+                models.PointStruct(
+                    id=point_id(chunk.metadata["chunk_id"]),
+                    vector={DENSE_VECTOR_NAME: dense, SPARSE_VECTOR_NAME: sparse},
+                    payload={**chunk.metadata, "retrieval_text": chunk.page_content},
+                )
+                for chunk, (dense, sparse) in zip(batch, vectors, strict=True)
+            ]
+
+    await publish_points(client, embedded_batches(), manifest, alias)
 
 
 async def ingest(
@@ -333,6 +382,11 @@ async def ingest(
     )
     if not chunks or len({record.id for record in chunks}) != len(chunks):
         raise InputError("Chunking produced an empty index or duplicate chunk IDs")
+    sources = {source.id: source for source in plan.sources}
+    for chunk in chunks:
+        chunk.metadata = review_payload(
+            chunk.metadata, sources[chunk.metadata["document_id"]], plan.checklist
+        )
     report = {
         "documents": len({page.source.id for page in pages}),
         "page_counts": dict(Counter(page.basis for page in pages)),

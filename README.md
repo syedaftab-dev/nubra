@@ -11,6 +11,8 @@ uv sync --locked
 uv run --locked pytest
 uv run --locked ruff check planner tests
 docker compose config --quiet
+docker compose build ingest
+docker compose run --rm --no-deps ingest prepare-models
 docker compose up --build
 ```
 
@@ -25,19 +27,23 @@ The lockfile constrains FastEmbed's ONNX Runtime dependency on Windows for compa
 
 ## Ingest and query locally
 
-Use the same Compose project for the API, Qdrant, and the one-shot ingestion job.
+Use the same Compose project for the API, Qdrant, and the one-shot ingestion job. The API waits for a complete index before startup.
 
 ```console
-docker compose -p nubra-task002 up -d --build api
 docker compose -p nubra-task002 build ingest
-docker compose -p nubra-task002 run --rm ingest prepare-models
-docker compose -p nubra-task002 run --rm ingest ingest
+docker compose -p nubra-task002 run --rm --no-deps ingest prepare-models
+docker compose -p nubra-task002 up -d --build
+docker compose -p nubra-task002 run --rm ingest export-index
 docker compose -p nubra-task002 run --rm ingest status
 docker compose -p nubra-task002 run --rm ingest query "broker supports retail Python strategies" --mode hybrid --limit 8
 docker compose -p nubra-task002 run --rm -v ./eval/scenarios.jsonl:/app/eval/scenarios.jsonl:ro ingest evaluate
 ```
 
-`prepare-models` downloads the two model artifacts to `data/processed/models/` without loading documents. Subsequent ingestion and query commands use the cache offline. Add the `ingestion` profile to Compose startup after caching the models to run ingestion as a separate job. The job mounts sources read-only and stores its converted PDFs and review artifacts under `data/processed/`. To write local evidence previews, use `query ... --output data/processed/example.json`. Standard output contains only citation metadata.
+`prepare-models` populates `data/processed/models/` with the two embedding models. Ingestion and query commands then use the cache offline. The startup job first checks the published index, then restores `data/processed/index-v1.jsonl.gz` when compatible. An absent or incompatible artifact triggers full ingestion. `export-index` creates the artifact locally from the complete publication. Keep it under ignored `data/processed/` while corpus redistribution rights are unconfirmed.
+
+The local artifact includes source hashes, embedding and extraction configuration, original page anchors and trusted quotation text, along with dense and sparse vectors. Startup checks the raw source hashes against the artifact. Review updates refresh payload metadata in a staging collection while preserving the vectors, text and page anchors. The job publishes the alias only after validation. For a legacy index whose corpus manifest has changed, pass the exact original manifest with `export-index --source-manifest data/processed/original-manifest.yaml`.
+
+The job mounts sources read-only and stores converted PDFs and review artifacts under `data/processed/`. Use `query ... --output data/processed/example.json` to write local evidence previews. Standard output contains only citation metadata.
 
 The default QA run compares rendered OCR with the text layer on the pages in `page_qa_review.csv`. `ingest --ocr all` requests a full offline comparison. DOCX citations use converted-PDF pagination and carry the original filename. Conservative classification keeps historical footnotes and unresolved revision-marked text non-operative. Reviewed-status metadata identifies OCR-backed evidence that still needs human approval. Ruled tables on priority pages receive limited row reconstruction.
 

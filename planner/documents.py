@@ -49,6 +49,8 @@ class Source(BaseModel):
     date_kind: str | None = None
     effective_date: str | None = None
     review_status: str | None = None
+    reviewer: str | None = None
+    review_date: str | None = None
     priority_review_pages: list[int] = Field(default_factory=list)
 
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from qdrant_client import AsyncQdrantClient
 
+from planner.bootstrap import DEFAULT_ARTIFACT, bootstrap, export_index
 from planner.documents import InputError
 from planner.embeddings import LocalEmbeddings
 from planner.indexer import ChunkConfig, CorpusPaths, ingest, write_json
@@ -24,10 +25,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model-cache", type=Path, default=Path("data/processed/models"))
     commands = parser.add_subparsers(dest="command", required=True)
     load = commands.add_parser("ingest")
-    load.add_argument("--ocr", choices=["review", "all", "none"], default="review")
-    load.add_argument("--chunk-tokens", type=int, default=320)
-    load.add_argument("--overlap-tokens", type=int, default=60)
-    load.add_argument("--batch-size", type=int, default=24)
+    start_index = commands.add_parser("bootstrap")
+    for command in (load, start_index):
+        command.add_argument("--ocr", choices=["review", "all", "none"], default="review")
+        command.add_argument("--chunk-tokens", type=int, default=320)
+        command.add_argument("--overlap-tokens", type=int, default=60)
+        command.add_argument("--batch-size", type=int, default=24)
+    start_index.add_argument("--artifact", type=Path, default=DEFAULT_ARTIFACT)
+    export = commands.add_parser("export-index")
+    export.add_argument("--artifact", type=Path, default=DEFAULT_ARTIFACT)
+    export.add_argument("--source-manifest", type=Path)
     commands.add_parser("prepare-models")
     commands.add_parser("status")
     model_commands = commands.add_parser("models").add_subparsers(
@@ -96,6 +103,23 @@ async def run(args: argparse.Namespace) -> dict | list:
         return embeddings.identity()
     client = AsyncQdrantClient(url=args.qdrant_url, timeout=30, check_compatibility=False)
     try:
+        if args.command == "export-index":
+            return await export_index(
+                client,
+                CorpusPaths(),
+                args.artifact,
+                source_manifest=args.source_manifest,
+            )
+        if args.command == "bootstrap":
+            return await bootstrap(
+                client,
+                embeddings,
+                CorpusPaths(),
+                ChunkConfig(args.chunk_tokens, args.overlap_tokens),
+                args.artifact,
+                ocr_mode=args.ocr,
+                batch_size=args.batch_size,
+            )
         if args.command == "ingest":
             return await ingest(
                 client,

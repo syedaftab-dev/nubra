@@ -42,10 +42,15 @@ class Evidence(BaseModel):
     source_date_kind: str | None = None
     source_effective_date: str | None = None
     source_review_status: str | None = None
+    source_reviewer: str | None = None
+    source_review_date: str | None = None
     content_type: ContentType
     regulatory_status: RegulatoryStatus
     text_source: str
     qa_status: str
+    page_review_status: str | None = None
+    page_reviewer: str | None = None
+    page_review_date: str | None = None
     trusted_text: str
     score: float | None = None
 
