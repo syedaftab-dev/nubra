@@ -1,0 +1,5 @@
+stages:
+  analyzer: &route {model: mock-reference, max_output_tokens: 1800, fallback: []}
+  planner: *route
+  verifier: *route
+  judge: {model: mock-independent-judge, max_output_tokens: 1800, fallback: []}

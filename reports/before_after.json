@@ -1,0 +1,576 @@
+{
+  "mode": "deterministic_mock",
+  "run_id": "local",
+  "budget_namespace": "optimizer:local",
+  "fallback_disabled": true,
+  "minimum_quality": 0.8,
+  "case_cap_usd": "0.09",
+  "reference_strategy": "highest_price",
+  "finalist_reserve_usd": "1.98",
+  "configured_limits": {
+    "mock-reference": {
+      "requests_per_minute": 600,
+      "tokens_per_minute": 4000000,
+      "requests_per_day": null,
+      "tokens_per_day": null
+    },
+    "mock-economy": {
+      "requests_per_minute": 600,
+      "tokens_per_minute": 4000000,
+      "requests_per_day": null,
+      "tokens_per_day": null
+    },
+    "mock-independent-judge": {
+      "requests_per_minute": 600,
+      "tokens_per_minute": 4000000,
+      "requests_per_day": null,
+      "tokens_per_day": null
+    }
+  },
+  "verifier_proxy": "Claim F1 against the fixed judge and gap agreement with the reference",
+  "analyzer_proxy": "Acceptable page-anchor recall at the pipeline context limit",
+  "latency_basis": "Observed answer latency with the search cache enabled",
+  "index_fingerprint": "73f16cc09faa79b359c6850961ec556e50f75e628ba807352974fad2d843f7f5",
+  "status": "infeasible",
+  "selected": null,
+  "before": {
+    "mode": "deterministic_mock",
+    "run_id": "local",
+    "phase": "reference",
+    "stage": null,
+    "analyzer": "mock-reference",
+    "planner": "mock-reference",
+    "verifier": "mock-reference",
+    "status": "completed",
+    "trial_error": null,
+    "case_count": 22,
+    "quality": 0.059848484848484845,
+    "hallucination": 0.0,
+    "proxy": "[]",
+    "proxy_passed": null,
+    "search_cost_usd": "0.02816",
+    "projected_runtime_cost_usd": "0.02112",
+    "cache_hits": 0,
+    "failures": "{}",
+    "passed": false,
+    "evaluation": {
+      "case_count": 22,
+      "failed_scenarios": [],
+      "valid_schemas": 22,
+      "judge_independent": true,
+      "actual_models": {
+        "analyzer": [
+          "mock-reference"
+        ],
+        "planner": [
+          "mock-reference"
+        ],
+        "verifier": [
+          "mock-reference"
+        ],
+        "judge": [
+          "mock-independent-judge"
+        ]
+      },
+      "p50_latency_ms": 265.033,
+      "p95_latency_ms": 324.666,
+      "quality": 0.059848484848484845,
+      "kp": 0.0,
+      "st": 0.29166666666666663,
+      "gc": 0.0,
+      "cost_usd": 0.02816,
+      "judge_cost_usd": 0.00704,
+      "input_tokens": 17600,
+      "output_tokens": 10560,
+      "cost_per_case_usd": 0.00128,
+      "raw_claims": 0,
+      "raw_unsupported": 0,
+      "raw_hallucination_rate": 0.0,
+      "final_claims": 0,
+      "final_unsupported": 0,
+      "final_hallucination_rate": 0.0,
+      "gates": {
+        "quality": false,
+        "hallucination": true,
+        "valid_schemas": true,
+        "all_cases_completed": true,
+        "deterministic_citations": true
+      },
+      "passed": false
+    }
+  },
+  "after": {
+    "mode": "deterministic_mock",
+    "run_id": "local",
+    "phase": "combined",
+    "stage": null,
+    "analyzer": "mock-economy",
+    "planner": "mock-economy",
+    "verifier": "mock-reference",
+    "status": "completed",
+    "trial_error": null,
+    "case_count": 22,
+    "quality": 0.059848484848484845,
+    "hallucination": 0.0,
+    "proxy": "[]",
+    "proxy_passed": null,
+    "search_cost_usd": "0.00856",
+    "projected_runtime_cost_usd": "0.01056",
+    "cache_hits": 32,
+    "failures": "{}",
+    "passed": false,
+    "evaluation": {
+      "case_count": 22,
+      "failed_scenarios": [],
+      "valid_schemas": 22,
+      "judge_independent": true,
+      "actual_models": {
+        "planner": [
+          "mock-economy"
+        ],
+        "verifier": [
+          "mock-reference"
+        ],
+        "analyzer": [
+          "mock-economy"
+        ],
+        "judge": [
+          "mock-independent-judge"
+        ]
+      },
+      "p50_latency_ms": 327.791,
+      "p95_latency_ms": 950.152,
+      "quality": 0.059848484848484845,
+      "kp": 0.0,
+      "st": 0.29166666666666663,
+      "gc": 0.0,
+      "cost_usd": 0.008560000000000003,
+      "judge_cost_usd": 0.0,
+      "input_tokens": 11200,
+      "output_tokens": 6720,
+      "cost_per_case_usd": 0.00038909090909090924,
+      "raw_claims": 0,
+      "raw_unsupported": 0,
+      "raw_hallucination_rate": 0.0,
+      "final_claims": 0,
+      "final_unsupported": 0,
+      "final_hallucination_rate": 0.0,
+      "gates": {
+        "quality": false,
+        "hallucination": true,
+        "valid_schemas": true,
+        "all_cases_completed": true,
+        "deterministic_citations": true
+      },
+      "passed": false
+    }
+  },
+  "trials": [
+    {
+      "mode": "deterministic_mock",
+      "run_id": "local",
+      "phase": "reference",
+      "stage": null,
+      "analyzer": "mock-reference",
+      "planner": "mock-reference",
+      "verifier": "mock-reference",
+      "status": "completed",
+      "trial_error": null,
+      "case_count": 22,
+      "quality": 0.059848484848484845,
+      "hallucination": 0.0,
+      "proxy": "[]",
+      "proxy_passed": null,
+      "search_cost_usd": "0.02816",
+      "projected_runtime_cost_usd": "0.02112",
+      "cache_hits": 0,
+      "failures": "{}",
+      "passed": false,
+      "evaluation": {
+        "case_count": 22,
+        "failed_scenarios": [],
+        "valid_schemas": 22,
+        "judge_independent": true,
+        "actual_models": {
+          "analyzer": [
+            "mock-reference"
+          ],
+          "planner": [
+            "mock-reference"
+          ],
+          "verifier": [
+            "mock-reference"
+          ],
+          "judge": [
+            "mock-independent-judge"
+          ]
+        },
+        "p50_latency_ms": 265.033,
+        "p95_latency_ms": 324.666,
+        "quality": 0.059848484848484845,
+        "kp": 0.0,
+        "st": 0.29166666666666663,
+        "gc": 0.0,
+        "cost_usd": 0.02816,
+        "judge_cost_usd": 0.00704,
+        "input_tokens": 17600,
+        "output_tokens": 10560,
+        "cost_per_case_usd": 0.00128,
+        "raw_claims": 0,
+        "raw_unsupported": 0,
+        "raw_hallucination_rate": 0.0,
+        "final_claims": 0,
+        "final_unsupported": 0,
+        "final_hallucination_rate": 0.0,
+        "gates": {
+          "quality": false,
+          "hallucination": true,
+          "valid_schemas": true,
+          "all_cases_completed": true,
+          "deterministic_citations": true
+        },
+        "passed": false
+      }
+    },
+    {
+      "mode": "deterministic_mock",
+      "run_id": "local",
+      "phase": "sweep",
+      "stage": "analyzer",
+      "analyzer": "mock-economy",
+      "planner": "mock-reference",
+      "verifier": "mock-reference",
+      "status": "completed",
+      "trial_error": null,
+      "case_count": 5,
+      "quality": 0.04666666666666667,
+      "hallucination": 0.0,
+      "proxy": "[0.48]",
+      "proxy_passed": true,
+      "search_cost_usd": "0.00232",
+      "projected_runtime_cost_usd": "0.00360",
+      "cache_hits": 9,
+      "failures": "{}",
+      "passed": false,
+      "evaluation": {
+        "case_count": 5,
+        "failed_scenarios": [],
+        "valid_schemas": 5,
+        "judge_independent": true,
+        "actual_models": {
+          "analyzer": [
+            "mock-economy"
+          ],
+          "planner": [
+            "mock-reference"
+          ],
+          "verifier": [
+            "mock-reference"
+          ],
+          "judge": [
+            "mock-independent-judge"
+          ]
+        },
+        "p50_latency_ms": 229.333,
+        "p95_latency_ms": 516.516,
+        "quality": 0.04666666666666667,
+        "kp": 0.0,
+        "st": 0.23333333333333334,
+        "gc": 0.0,
+        "cost_usd": 0.00232,
+        "judge_cost_usd": 0.0,
+        "input_tokens": 2200,
+        "output_tokens": 1320,
+        "cost_per_case_usd": 0.000464,
+        "raw_claims": 0,
+        "raw_unsupported": 0,
+        "raw_hallucination_rate": 0.0,
+        "final_claims": 0,
+        "final_unsupported": 0,
+        "final_hallucination_rate": 0.0,
+        "gates": {
+          "quality": false,
+          "hallucination": true,
+          "valid_schemas": true,
+          "all_cases_completed": true,
+          "deterministic_citations": true
+        },
+        "passed": false
+      }
+    },
+    {
+      "mode": "deterministic_mock",
+      "run_id": "local",
+      "phase": "sweep",
+      "stage": "planner",
+      "analyzer": "mock-reference",
+      "planner": "mock-economy",
+      "verifier": "mock-reference",
+      "status": "completed",
+      "trial_error": null,
+      "case_count": 5,
+      "quality": 0.04666666666666667,
+      "hallucination": 0.0,
+      "proxy": "[0.04666666666666667]",
+      "proxy_passed": true,
+      "search_cost_usd": "0.00104",
+      "projected_runtime_cost_usd": "0.00360",
+      "cache_hits": 13,
+      "failures": "{}",
+      "passed": false,
+      "evaluation": {
+        "case_count": 5,
+        "failed_scenarios": [],
+        "valid_schemas": 5,
+        "judge_independent": true,
+        "actual_models": {
+          "planner": [
+            "mock-economy"
+          ],
+          "analyzer": [
+            "mock-reference"
+          ],
+          "verifier": [
+            "mock-reference"
+          ],
+          "judge": [
+            "mock-independent-judge"
+          ]
+        },
+        "p50_latency_ms": 207.324,
+        "p95_latency_ms": 250.113,
+        "quality": 0.04666666666666667,
+        "kp": 0.0,
+        "st": 0.23333333333333334,
+        "gc": 0.0,
+        "cost_usd": 0.0010400000000000001,
+        "judge_cost_usd": 0.0,
+        "input_tokens": 1400,
+        "output_tokens": 840,
+        "cost_per_case_usd": 0.00020800000000000001,
+        "raw_claims": 0,
+        "raw_unsupported": 0,
+        "raw_hallucination_rate": 0.0,
+        "final_claims": 0,
+        "final_unsupported": 0,
+        "final_hallucination_rate": 0.0,
+        "gates": {
+          "quality": false,
+          "hallucination": true,
+          "valid_schemas": true,
+          "all_cases_completed": true,
+          "deterministic_citations": true
+        },
+        "passed": false
+      }
+    },
+    {
+      "mode": "deterministic_mock",
+      "run_id": "local",
+      "phase": "sweep",
+      "stage": "verifier",
+      "analyzer": "mock-reference",
+      "planner": "mock-reference",
+      "verifier": "mock-economy",
+      "status": "completed",
+      "trial_error": null,
+      "case_count": 5,
+      "quality": 0.04666666666666667,
+      "hallucination": 0.0,
+      "proxy": "[null, 1]",
+      "proxy_passed": false,
+      "search_cost_usd": "0.00072",
+      "projected_runtime_cost_usd": "0.00360",
+      "cache_hits": 14,
+      "failures": "{}",
+      "passed": false,
+      "evaluation": {
+        "case_count": 5,
+        "failed_scenarios": [],
+        "valid_schemas": 5,
+        "judge_independent": true,
+        "actual_models": {
+          "verifier": [
+            "mock-economy"
+          ],
+          "analyzer": [
+            "mock-reference"
+          ],
+          "planner": [
+            "mock-reference"
+          ],
+          "judge": [
+            "mock-independent-judge"
+          ]
+        },
+        "p50_latency_ms": 206.248,
+        "p95_latency_ms": 240.316,
+        "quality": 0.04666666666666667,
+        "kp": 0.0,
+        "st": 0.23333333333333334,
+        "gc": 0.0,
+        "cost_usd": 0.00072,
+        "judge_cost_usd": 0.0,
+        "input_tokens": 1200,
+        "output_tokens": 720,
+        "cost_per_case_usd": 0.000144,
+        "raw_claims": 0,
+        "raw_unsupported": 0,
+        "raw_hallucination_rate": 0.0,
+        "final_claims": 0,
+        "final_unsupported": 0,
+        "final_hallucination_rate": 0.0,
+        "gates": {
+          "quality": false,
+          "hallucination": true,
+          "valid_schemas": true,
+          "all_cases_completed": true,
+          "deterministic_citations": true
+        },
+        "passed": false
+      }
+    },
+    {
+      "mode": "deterministic_mock",
+      "run_id": "local",
+      "phase": "combined",
+      "stage": null,
+      "analyzer": "mock-economy",
+      "planner": "mock-economy",
+      "verifier": "mock-reference",
+      "status": "completed",
+      "trial_error": null,
+      "case_count": 22,
+      "quality": 0.059848484848484845,
+      "hallucination": 0.0,
+      "proxy": "[]",
+      "proxy_passed": null,
+      "search_cost_usd": "0.00856",
+      "projected_runtime_cost_usd": "0.01056",
+      "cache_hits": 32,
+      "failures": "{}",
+      "passed": false,
+      "evaluation": {
+        "case_count": 22,
+        "failed_scenarios": [],
+        "valid_schemas": 22,
+        "judge_independent": true,
+        "actual_models": {
+          "planner": [
+            "mock-economy"
+          ],
+          "verifier": [
+            "mock-reference"
+          ],
+          "analyzer": [
+            "mock-economy"
+          ],
+          "judge": [
+            "mock-independent-judge"
+          ]
+        },
+        "p50_latency_ms": 327.791,
+        "p95_latency_ms": 950.152,
+        "quality": 0.059848484848484845,
+        "kp": 0.0,
+        "st": 0.29166666666666663,
+        "gc": 0.0,
+        "cost_usd": 0.008560000000000003,
+        "judge_cost_usd": 0.0,
+        "input_tokens": 11200,
+        "output_tokens": 6720,
+        "cost_per_case_usd": 0.00038909090909090924,
+        "raw_claims": 0,
+        "raw_unsupported": 0,
+        "raw_hallucination_rate": 0.0,
+        "final_claims": 0,
+        "final_unsupported": 0,
+        "final_hallucination_rate": 0.0,
+        "gates": {
+          "quality": false,
+          "hallucination": true,
+          "valid_schemas": true,
+          "all_cases_completed": true,
+          "deterministic_citations": true
+        },
+        "passed": false
+      }
+    },
+    {
+      "mode": "deterministic_mock",
+      "run_id": "local",
+      "phase": "backtrack",
+      "stage": null,
+      "analyzer": "mock-reference",
+      "planner": "mock-economy",
+      "verifier": "mock-reference",
+      "status": "completed",
+      "trial_error": null,
+      "case_count": 22,
+      "quality": 0.059848484848484845,
+      "hallucination": 0.0,
+      "proxy": "[]",
+      "proxy_passed": null,
+      "search_cost_usd": "0.00528",
+      "projected_runtime_cost_usd": "0.01584",
+      "cache_hits": 67,
+      "failures": "{}",
+      "passed": false,
+      "evaluation": {
+        "case_count": 22,
+        "failed_scenarios": [],
+        "valid_schemas": 22,
+        "judge_independent": true,
+        "actual_models": {
+          "analyzer": [
+            "mock-reference"
+          ],
+          "planner": [
+            "mock-economy"
+          ],
+          "verifier": [
+            "mock-reference"
+          ],
+          "judge": [
+            "mock-independent-judge"
+          ]
+        },
+        "p50_latency_ms": 249.573,
+        "p95_latency_ms": 402.414,
+        "quality": 0.059848484848484845,
+        "kp": 0.0,
+        "st": 0.29166666666666663,
+        "gc": 0.0,
+        "cost_usd": 0.005280000000000001,
+        "judge_cost_usd": 0.0,
+        "input_tokens": 4200,
+        "output_tokens": 2520,
+        "cost_per_case_usd": 0.00024000000000000003,
+        "raw_claims": 0,
+        "raw_unsupported": 0,
+        "raw_hallucination_rate": 0.0,
+        "final_claims": 0,
+        "final_unsupported": 0,
+        "final_hallucination_rate": 0.0,
+        "gates": {
+          "quality": false,
+          "hallucination": true,
+          "valid_schemas": true,
+          "all_cases_completed": true,
+          "deterministic_citations": true
+        },
+        "passed": false
+      }
+    }
+  ],
+  "search_cost_this_execution_usd": "0.046080",
+  "ledger": {
+    "budget": "5.000000",
+    "confirmed": "0.046080",
+    "reserved": "0.000000",
+    "uncertain": "0.000000",
+    "known_input_tokens": 37800,
+    "known_output_tokens": 22680,
+    "remaining": "4.953920"
+  }
+}

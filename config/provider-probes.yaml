@@ -1,0 +1,49 @@
+# Isolated verification registry. Only the fixed synthetic fixture can reach the
+# direct Gemma routes. Disabled candidates still require account-plan confirmation.
+models:
+  - &gemma
+    id: gemini-gemma4-26b
+    api: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    model: gemma-4-26b-a4b-it
+    price_per_million_tokens: {input: 0, output: 0}
+    context_window: 262144
+    max_output_tokens: 900
+    extra_body:
+      extra_body:
+        google:
+          thinking_config: {thinking_level: minimal, include_thoughts: false}
+    limits: {requests_per_minute: 2, tokens_per_minute: 10000}
+  - <<: *gemma
+    id: gemini-gemma4-31b
+    model: gemma-4-31b-it
+    context_window: 262144
+  - id: groq-qwen38
+    enabled: false
+    api: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: qwen/qwen3.8-27b
+    price_per_million_tokens: {input: 0.80, output: 4.00}
+    context_window: 131072
+    max_output_tokens: 16384
+    limits: {requests_per_minute: 1, tokens_per_minute: 8192}
+  - id: mistral-small-2603
+    enabled: false
+    api: openai
+    base_url: https://api.mistral.ai/v1
+    api_key_env: MISTRAL_API_KEY
+    model: mistral-small-2603
+    price_per_million_tokens: {input: 0.15, output: 0.60}
+    context_window: 262144
+    limits: {requests_per_minute: 1, tokens_per_minute: 8192}
+  - id: cloudflare-llama31-8b
+    enabled: false
+    api: openai
+    base_url: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1
+    api_key_env: CLOUDFLARE_API_KEY
+    model: "@cf/meta/llama-3.1-8b-instruct-fp8"
+    price_per_million_tokens: {input: 0.152, output: 0.287}
+    context_window: 32000
+    limits: {requests_per_minute: 1, tokens_per_minute: 8192}

@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Callable
 
 import httpx
 
@@ -142,3 +143,35 @@ def mock_completion(request: httpx.Request) -> httpx.Response:
             "usage": {"prompt_tokens": 200, "completion_tokens": 120},
         },
     )
+
+
+def mock_wire(
+    request: httpx.Request, handler: Callable[[httpx.Request], httpx.Response]
+) -> httpx.Response:
+    """Use the same deterministic fixture through either provider adapter."""
+    payload = json.loads(request.content)
+    anthropic = request.url.path.endswith("/messages")
+    if anthropic:
+        messages = payload["messages"]
+        if system := payload.get("system"):
+            schema, separator, instructions = system.partition("\n\n")
+            messages.insert(0, {"role": "system", "content": schema})
+            if separator:
+                messages.insert(1, {"role": "system", "content": instructions})
+        request = httpx.Request(request.method, request.url, json=payload)
+    response = handler(request)
+    if response.is_error:
+        return response
+    body = response.json()
+    body["model"] = payload["model"]
+    if anthropic:
+        body = {
+            "model": body["model"],
+            "content": [{"type": "text", "text": body["choices"][0]["message"]["content"]}],
+            "stop_reason": "end_turn",
+            "usage": {
+                "input_tokens": body["usage"]["prompt_tokens"],
+                "output_tokens": body["usage"]["completion_tokens"],
+            },
+        }
+    return httpx.Response(response.status_code, json=body)

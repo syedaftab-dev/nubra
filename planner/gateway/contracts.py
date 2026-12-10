@@ -28,6 +28,8 @@ ErrorType = Literal[
     "budget_exceeded",
     "invalid_request",
     "malformed_response",
+    "empty_response",
+    "output_exhausted",
     "estimation_violation",
     "accounting_unavailable",
 ]
@@ -45,6 +47,8 @@ ERRORS: dict[ErrorType, tuple[int, str]] = {
     "budget_exceeded": (402, "The budget cannot cover the model attempt."),
     "invalid_request": (422, "The provider or model does not support the request."),
     "malformed_response": (502, "The provider returned an unsupported response."),
+    "empty_response": (502, "The provider returned no generated text."),
+    "output_exhausted": (502, "The provider exhausted the configured output token limit."),
     "estimation_violation": (502, "Reported token usage exceeded the reservation bounds."),
     "accounting_unavailable": (503, "Model accounting is unavailable."),
 }

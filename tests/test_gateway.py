@@ -21,8 +21,15 @@ from planner.gateway.accounting import (
 from planner.gateway.adapters import retry_after
 from planner.gateway.contracts import BudgetExceeded, GatewayError
 from planner.gateway.probe import verify_live_catalog
+from planner.gateway.provider_fixture import GEMINI_BASE, PROBE_OUTPUT_CAP, fixture_messages
 from planner.gateway.routing import PipelineConfig, load_pipeline, resolve_registry
-from planner.gateway.service import OPENROUTER_BASE, SMOKE_PROMPT, SmokeResult, validate_json
+from planner.gateway.service import (
+    OPENROUTER_BASE,
+    SMOKE_OUTPUT_CAP,
+    SMOKE_PROMPT,
+    SmokeResult,
+    validate_json,
+)
 
 ENV = {"MODEL_KEY_ARBITRARY": "mock-secret-auth-token", "EXTRA_HEADER_KEY": "mock-header-token"}
 
@@ -67,6 +74,60 @@ def success(text='{"status":"ok","value":42}', *, usage=None):
     }
     data["usage"] = {"prompt_tokens": 21, "completion_tokens": 8} if usage is None else usage
     return httpx.Response(200, json=data)
+
+
+@pytest.mark.parametrize(
+    ("text", "finish", "expected_error"),
+    [
+        (" ", "stop", "empty_response"),
+        (None, "length", "output_exhausted"),
+        ('{"status":', "length", "output_exhausted"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_empty_and_exhausted_output_get_one_bounded_retry(text, finish, expected_error):
+    seen = []
+
+    def handler(wire):
+        seen.append(json.loads(wire.content)["max_tokens"])
+        if len(seen) == 1:
+            payload = success(text).json()
+            payload["choices"][0]["finish_reason"] = finish
+            return httpx.Response(200, json=payload)
+        return success()
+
+    attempt = request(cap=256)
+    async with gateway(handler) as client:
+        result = await client.generate_json(attempt, SmokeResult)
+    assert result.value == 42 and seen == [256, 256]
+    assert [
+        (row.outcome, row.error_type, row.input_tokens) for row in attempt.context.attempts
+    ] == [
+        ("invalid_output", expected_error, 21),
+        ("success", None, 21),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_empty_output_falls_back_with_each_models_output_limit():
+    seen = []
+
+    def handler(wire):
+        body = json.loads(wire.content)
+        seen.append((body["model"], body["max_tokens"]))
+        return success(None) if body["model"] == "main-provider" else success()
+
+    attempt = request(cap=384)
+    async with gateway(
+        handler,
+        model("main", max_output_tokens=64),
+        model("fallback", max_output_tokens=384),
+    ) as client:
+        _, response = await client.generate_json_with_response(
+            attempt, SmokeResult, fallback=("fallback",)
+        )
+    assert seen == [("main-provider", 64), ("main-provider", 64), ("fallback-provider", 384)]
+    assert response.model_id == "fallback"
 
 
 def gateway(handler, *entries, **kwargs):
@@ -581,8 +642,11 @@ async def test_probe_verifies_free_account_and_catalog_before_authorizing() -> N
         InMemoryRateLimiter(),
         verified_live_models=frozenset({"main"}),
     ) as client:
-        for content in (SMOKE_PROMPT + "private", SMOKE_PROMPT):
-            attempted = request(cap=256).model_copy(
+        for content, cap in (
+            (SMOKE_PROMPT + "private", SMOKE_OUTPUT_CAP),
+            (SMOKE_PROMPT, SMOKE_OUTPUT_CAP + 1),
+        ):
+            attempted = request(cap=cap).model_copy(
                 update={
                     "messages": (Message(role="user", content=content),),
                 }
@@ -590,6 +654,131 @@ async def test_probe_verifies_free_account_and_catalog_before_authorizing() -> N
             with pytest.raises(GatewayError) as blocked:
                 await client.generate_json(attempted, SmokeResult)
             assert blocked.value.code == "invalid_request" and not attempted.context.attempts
+
+
+@pytest.mark.asyncio
+async def test_scoped_live_planner_requires_privacy_and_dispatches_only_approved_input():
+    provider = {
+        "allow_fallbacks": False,
+        "max_price": {"prompt": 0, "completion": 0, "request": 0},
+        "only": ["example"],
+        "zdr": True,
+        "data_collection": "deny",
+    }
+    approved = request(stage="planner")
+    for privacy in (False, True):
+        routing = provider if privacy else {k: v for k, v in provider.items() if k != "zdr"}
+        entry = model(model="x/y:free", base_url=OPENROUTER_BASE, extra_body={"provider": routing})
+        async with ModelGateway(
+            registry(entry),
+            InMemoryBudgetStore(Decimal(1)),
+            InMemoryRateLimiter(),
+            verified_live_models=frozenset({"main"}),
+            live_smoke_scope=lambda req: req is approved,
+        ) as gateway_client:
+            calls = []
+
+            def handler(wire):
+                calls.append(json.loads(wire.content)["provider"])
+                return success()
+
+            await gateway_client._client.aclose()
+            gateway_client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            calls_to_make = [approved.model_copy()]
+            if not privacy:
+                calls_to_make.append(approved)
+            for call in calls_to_make:
+                with pytest.raises(GatewayError) as denied:
+                    await gateway_client.generate_json(call, SmokeResult)
+                assert denied.value.code == "invalid_request"
+            if privacy:
+                assert (await gateway_client.generate_json(approved, SmokeResult)).value == 42
+                assert calls == [provider]
+            else:
+                assert not calls
+
+
+@pytest.mark.asyncio
+async def test_direct_zero_price_probe_only_accepts_fixed_gemma_analyzer_fixture():
+    from planner.analyzer import ScenarioAnalysis
+
+    approved = request(stage="analyzer", cap=PROBE_OUTPUT_CAP).model_copy(
+        update={"messages": fixture_messages()}
+    )
+    calls = []
+
+    def handler(wire):
+        calls.append(str(wire.url))
+        return success(
+            '{"elements":[{"id":"e1","concern":"Kit returns","queries":["kit returns"]}]}'
+        )
+
+    entry = model(base_url=GEMINI_BASE, model="gemma-4-26b-a4b-it", price="0")
+    async with ModelGateway(
+        registry(entry),
+        InMemoryBudgetStore(Decimal(0)),
+        InMemoryRateLimiter(),
+        verified_live_models=frozenset({"main"}),
+    ) as client:
+        await client._client.aclose()
+        client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        for variant in (
+            {"messages": (Message(role="user", content="other data"),)},
+            {"max_output_tokens": PROBE_OUTPUT_CAP + 1},
+        ):
+            with pytest.raises(GatewayError) as blocked:
+                await client.generate_json(approved.model_copy(update=variant), ScenarioAnalysis)
+            assert blocked.value.code == "invalid_request"
+        assert not calls
+        assert (await client.generate_json(approved, ScenarioAnalysis)).elements[0].id == "e1"
+    assert calls == [f"{GEMINI_BASE}/chat/completions"]
+
+
+@pytest.mark.parametrize(
+    ("model_id", "host", "path"),
+    [
+        ("groq-qwen38", "api.groq.com", "/openai/v1/chat/completions"),
+        ("mistral-small-2603", "api.mistral.ai", "/v1/chat/completions"),
+        (
+            "cloudflare-llama31-8b",
+            "api.cloudflare.com",
+            "/client/v4/accounts/mock-account/ai/v1/chat/completions",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_pending_provider_registry_entries_with_mock_transport(model_id, host, path):
+    from pathlib import Path
+
+    from planner.analyzer import ScenarioAnalysis
+    from planner.config import load_model_registry
+
+    config = load_model_registry(Path("config/provider-probes.yaml"))
+    entry = next(item for item in config.models if item.id == model_id)
+    assert not entry.enabled
+    runtime = resolve_registry(
+        ModelRegistry(models=[entry.model_copy(update={"enabled": True})]),
+        {entry.api_key_env: "mock-only-key", "CLOUDFLARE_ACCOUNT_ID": "mock-account"},
+    )
+
+    def handler(wire):
+        assert wire.url.host == host and wire.url.path == path
+        assert json.loads(wire.content)["model"] == entry.model
+        return success(
+            '{"elements":[{"id":"e1","concern":"Kit returns","queries":["kit returns"]}]}'
+        )
+
+    async with ModelGateway(
+        runtime,
+        InMemoryBudgetStore(Decimal(1)),
+        InMemoryRateLimiter(),
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        probe = request(model_id, stage="analyzer", cap=100).model_copy(
+            update={"messages": fixture_messages()}
+        )
+        result = await client.generate_json(probe, ScenarioAnalysis)
+        assert result.elements[0].id == "e1"
 
 
 def test_pipeline_switch_selection_and_skip(tmp_path) -> None:

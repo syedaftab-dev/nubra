@@ -172,17 +172,31 @@ class PipelineConfig(RegistryModel):
 
 class SelectedConfig(RegistryModel):
     stages: dict[StageName, str | None]
+    mode: Literal["deterministic_mock"] | None = None
+
+
+def read_selection(path: Path) -> SelectedConfig | None:
+    if not path.is_file():
+        return None
+    with path.open(encoding="utf-8") as stream:
+        return SelectedConfig.model_validate(yaml.safe_load(stream))
 
 
 def load_pipeline(
-    path: Path, registry: ModelRegistry, *, selected_path: Path | None = None
+    path: Path,
+    registry: ModelRegistry,
+    *,
+    selected_path: Path | None = None,
+    selection: SelectedConfig | None = None,
 ) -> PipelineConfig:
     with path.open(encoding="utf-8") as stream:
         document = PipelineConfig.model_validate(yaml.safe_load(stream)).model_dump()
     enabled = {entry.id for entry in registry.models if entry.enabled}
-    if selected_path is not None and selected_path.is_file():
-        with selected_path.open(encoding="utf-8") as stream:
-            selection = SelectedConfig.model_validate(yaml.safe_load(stream))
+    if selected_path is not None:
+        stored = read_selection(selected_path)
+        if stored is not None and stored.mode is None:
+            selection = stored
+    if selection is not None:
         for stage, model_id in selection.stages.items():
             if model_id is not None and model_id not in enabled:
                 raise ValueError("selected stage references an invalid or disabled model")

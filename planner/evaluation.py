@@ -5,7 +5,7 @@ import asyncio
 import json
 import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -35,6 +35,7 @@ from planner.planning import DraftCitation, DraftModel, UnverifiedPlanDraft
 from planner.retrieval_eval import read_scenarios
 from planner.runtime import PlanRuntime, build_mock_runtime
 from planner.verification import evidence_record, messages
+from planner.workflow import WorkflowState
 
 Kind = Literal["plan", "not_allowed", "open_question"]
 Nonempty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -232,7 +233,13 @@ def judge_item(item: AnswerItem) -> dict:
     }
 
 
-async def evaluate_case(runtime: PlanRuntime, settings: Settings, case: Scenario) -> dict:
+async def evaluate_case(
+    runtime: PlanRuntime,
+    settings: Settings,
+    case: Scenario,
+    *,
+    observe: Callable[[WorkflowState, Judgment, list[AnswerItem]], dict] | None = None,
+) -> dict:
     context = RequestContext(RequestBudget(settings.max_cost_per_request_usd))
     started = monotonic()
     deadline = started + settings.request_deadline_s
@@ -288,6 +295,8 @@ async def evaluate_case(runtime: PlanRuntime, settings: Settings, case: Scenario
                 raise GatewayError("missing_model")
             judgment = await runtime.gateway.generate_json(request, Judgment, optimization=True)
             row.update(score(case, raw, final, judgment))
+            if observe is not None:
+                row.update(observe(state, judgment, raw))
     except GatewayError as error:
         row["error"] = error.code
     except ValidationError:

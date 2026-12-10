@@ -13,6 +13,7 @@ from planner.gateway.contracts import GatewayError, LLMRequest, Message, Request
 from planner.gateway.routing import ResolvedModel, load_pipeline, resolve_registry
 from planner.gateway.service import (
     OPENROUTER_BASE,
+    SMOKE_DEFAULT_OUTPUT_TOKENS,
     SMOKE_OUTPUT_CAP,
     SMOKE_PROMPT,
     ModelGateway,
@@ -108,7 +109,10 @@ async def check_models(
     *,
     live: bool,
     model_ids: list[str] | None = None,
+    output_tokens: int = SMOKE_DEFAULT_OUTPUT_TOKENS,
 ) -> dict:
+    if not 1 <= output_tokens <= SMOKE_OUTPUT_CAP:
+        raise ValueError(f"Synthetic probe output must be between 1 and {SMOKE_OUTPUT_CAP} tokens")
     registry = load_model_registry(registry_path)
     snapshot = resolve_registry(registry)
     pipeline = load_pipeline(pipeline_path, registry, selected_path=selected_path)
@@ -165,7 +169,7 @@ async def check_models(
             request = LLMRequest(
                 model_id=model_id,
                 stage="judge",
-                max_output_tokens=SMOKE_OUTPUT_CAP,
+                max_output_tokens=output_tokens,
                 messages=(Message(role="user", content=SMOKE_PROMPT),),
                 deadline=monotonic() + min(15, settings.request_deadline_s),
                 context=context,
@@ -209,4 +213,5 @@ async def check_models(
                     billed_cost_usd=attempt.actual_charge_usd,
                 )
     report["attempt_count"] = sum("priced_route" in row for row in models.values())
+    report["max_output_tokens"] = output_tokens
     return report

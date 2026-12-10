@@ -55,6 +55,15 @@ class Settings(BaseModel):
     mock_rpm: PositiveInt = Field(600, validation_alias="MOCK_RPM")
     mock_tpm: PositiveInt = Field(4_000_000, validation_alias="MOCK_TPM")
     mock_token_price: Money = Field(Decimal(0), validation_alias="MOCK_TOKEN_PRICE")
+    model_registry_path: Path = Field(
+        Path("config/models-mock.yaml"), validation_alias="MODEL_REGISTRY_PATH"
+    )
+    model_pipeline_path: Path = Field(
+        Path("config/pipeline-mock.yaml"), validation_alias="MODEL_PIPELINE_PATH"
+    )
+    model_selected_path: Path = Field(
+        Path("config/selected.yaml"), validation_alias="MODEL_SELECTED_PATH"
+    )
     qdrant_url: AnyHttpUrl = Field(
         AnyHttpUrl("http://qdrant:6333"), validation_alias="QDRANT_URL", repr=False
     )

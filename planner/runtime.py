@@ -9,12 +9,18 @@ import httpx
 from qdrant_client import AsyncQdrantClient
 
 from planner.amendments import AmendmentResolver
-from planner.config import ModelRegistry, Settings
+from planner.config import ENV_REFERENCE, ModelRegistry, Settings, load_model_registry
 from planner.embeddings import LocalEmbeddings
 from planner.gateway import ModelGateway
 from planner.gateway.accounting import BudgetStore, RateLimiter
-from planner.gateway.routing import PipelineConfig, resolve_registry
-from planner.mock_models import DEMO_MODEL, mock_completion
+from planner.gateway.routing import (
+    PipelineConfig,
+    RuntimeRegistry,
+    load_pipeline,
+    read_selection,
+    resolve_registry,
+)
+from planner.mock_models import DEMO_MODEL, mock_completion, mock_wire
 from planner.retrieval import Retriever
 from planner.workflow import PlanGraph, compile_workflow
 
@@ -30,6 +36,20 @@ class PlanRuntime:
     async def warm_embeddings(self) -> None:
         await self.retriever.embeddings.query("Local embedding readiness probe", "hybrid")
         self.embeddings_ready = True
+
+
+def resolve_mock_registry(registry: ModelRegistry) -> RuntimeRegistry:
+    # MockTransport intercepts every request. Provider credentials are unnecessary.
+    environ = {
+        name: f"local-fixture-{name}"
+        for model in registry.models
+        for name in (model.api_key_env, *ENV_REFERENCE.findall(model.base_url))
+    }
+    for model in registry.models:
+        environ.update(
+            {ref[2:-1]: f"local-fixture-{ref[2:-1]}" for ref in model.extra_headers.values()}
+        )
+    return resolve_registry(registry, environ)
 
 
 def build_mock_runtime(
@@ -73,12 +93,19 @@ def build_mock_runtime(
             )
         }
     )
+    selection = read_selection(settings.model_selected_path)
+    if selection is not None and selection.mode == "deterministic_mock":
+        registry = load_model_registry(settings.model_registry_path)
+        pipeline = load_pipeline(settings.model_pipeline_path, registry, selection=selection)
+        transport = httpx.MockTransport(lambda request: mock_wire(request, handler))
+    else:
+        transport = httpx.MockTransport(handler)
     gateway = ModelGateway(
-        resolve_registry(registry, {"MOCK_TOKEN": "local-mock-transport"}),
+        resolve_mock_registry(registry),
         budgets,
         limiter,
         pipeline=pipeline,
-        transport=httpx.MockTransport(handler),
+        transport=transport,
     )
     return PlanRuntime(
         compile_workflow(settings, gateway, retriever, resolver),

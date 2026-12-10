@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 from qdrant_client import AsyncQdrantClient
@@ -38,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     check.add_argument("--selected", type=Path, default=Path("config/selected.yaml"))
     check.add_argument("--live", action="store_true")
     check.add_argument("--model", action="append", dest="model_ids")
+    check.add_argument("--output-tokens", type=int, default=128)
     query = commands.add_parser("query")
     query.add_argument("text")
     query.add_argument("--mode", choices=["dense", "sparse", "hybrid"], default="hybrid")
@@ -51,6 +53,21 @@ def parse_args() -> argparse.Namespace:
     benchmark.add_argument(
         "--output", type=Path, default=Path("data/processed/retrieval-evaluation.json")
     )
+    optimize = commands.add_parser("optimize")
+    optimize.add_argument("--eval", type=Path, default=OPTIMIZATION_DATA)
+    optimize.add_argument("--config", type=Path, default=Path("config/optimizer-mock.yaml"))
+    optimize.add_argument("--registry", type=Path)
+    optimize.add_argument("--pipeline", type=Path)
+    optimize.add_argument("--selected", type=Path)
+    optimize.add_argument("--min-quality", type=float, default=0.80)
+    optimize.add_argument("--budget-usd", type=Decimal, required=True)
+    optimize.add_argument(
+        "--run-id", default="local", help="Reuse the ID to retain the Redis budget"
+    )
+    optimize.add_argument("--output", type=Path, default=Path("reports"))
+    optimization_mode = optimize.add_mutually_exclusive_group()
+    optimization_mode.add_argument("--mock", action="store_true", default=True)
+    optimization_mode.add_argument("--live", dest="mock", action="store_false")
     for command in (query, benchmark):
         command.add_argument("--development", action="store_true")
         command.add_argument("--candidates", type=int, default=32)
@@ -58,11 +75,20 @@ def parse_args() -> argparse.Namespace:
 
 
 async def run(args: argparse.Namespace) -> dict | list:
+    if args.command == "optimize":
+        from planner.optimizer import run_optimizer
+
+        return await run_optimizer(args)
     if args.command == "models":
         from planner.gateway.probe import check_models
 
         return await check_models(
-            args.registry, args.pipeline, args.selected, live=args.live, model_ids=args.model_ids
+            args.registry,
+            args.pipeline,
+            args.selected,
+            live=args.live,
+            model_ids=args.model_ids,
+            output_tokens=args.output_tokens,
         )
     embeddings = LocalEmbeddings(args.model_cache, download=args.command == "prepare-models")
     if args.command == "prepare-models":
@@ -128,8 +154,9 @@ async def run(args: argparse.Namespace) -> dict | list:
 
 
 def main() -> int:
+    args = parse_args()
     try:
-        result = asyncio.run(run(parse_args()))
+        result = asyncio.run(run(args))
     except InputError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -137,6 +164,8 @@ def main() -> int:
         print(f"Local command failed ({type(exc).__name__}).", file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=True, indent=2))
+    if args.command == "optimize":
+        return {"selected": 0, "infeasible": 2, "interrupted": 130}.get(result["status"], 1)
     return 0
 
 

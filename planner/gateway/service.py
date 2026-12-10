@@ -45,11 +45,19 @@ from planner.gateway.contracts import (
     Stage,
     UsageStatus,
 )
+from planner.gateway.provider_fixture import (
+    FREE_GEMMA_IDS,
+    GEMINI_BASE,
+    MINIMAL_GEMMA_THINKING,
+    PROBE_OUTPUT_CAP,
+    fixture_messages,
+)
 from planner.gateway.routing import PipelineConfig, ResolvedModel, RuntimeRegistry
 
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 SMOKE_PROMPT = 'Return a JSON object containing status equal to "ok" and value equal to integer 42.'
-SMOKE_OUTPUT_CAP = 128
+SMOKE_DEFAULT_OUTPUT_TOKENS = 128
+SMOKE_OUTPUT_CAP = 512
 JSON_LIMIT = 65536
 MAX_FORM_RESPONSE = 1024 * 1024
 DEFAULT_CONTEXT = 2048
@@ -75,7 +83,7 @@ def is_free_probe_route(model: ResolvedModel) -> bool:
         or set(extras) - {"provider", "reasoning", "include_reasoning"}
         or not isinstance(routing, dict)
         or routing.get("allow_fallbacks") is not False
-        or set(routing) != {"allow_fallbacks", "max_price"}
+        or set(routing) - {"allow_fallbacks", "max_price", "only", "data_collection", "zdr"}
     ):
         return False
     prices = routing.get("max_price")
@@ -149,6 +157,7 @@ class ModelGateway:
         pipeline: PipelineConfig | None = None,
         transport: httpx.MockTransport | None = None,
         verified_live_models: frozenset[str] = frozenset(),
+        live_smoke_scope: Callable[[LLMRequest], bool] | None = None,
         retries_per_model: int = 1,
         attempt_timeout_s: float = 20.0,
         clock: Callable[[], float] = monotonic,
@@ -165,6 +174,7 @@ class ModelGateway:
         self.limiter = limiter
         self._live = transport is None
         self._verified_live = verified_live_models
+        self._live_smoke_scope = live_smoke_scope
         self._retries = 0 if self._live else retries_per_model
         self._timeout = attempt_timeout_s
         self._clock = clock
@@ -371,13 +381,47 @@ class ModelGateway:
                 raise GatewayError("invalid_request")
         if self._live:
             model = self.registry.models.get(request.model_id)
+            from planner.analyzer import ScenarioAnalysis
+
+            direct_fixture = (
+                model is not None
+                and model.base_url == GEMINI_BASE
+                and model.config.model in FREE_GEMMA_IDS
+                and model.config.protocol == "openai"
+                and (
+                    not model.config.extra_body or model.config.extra_body == MINIMAL_GEMMA_THINKING
+                )
+                and not model.extra_headers
+                and model.config.price_per_million_tokens.input == 0
+                and model.config.price_per_million_tokens.output == 0
+                and schema is ScenarioAnalysis
+                and request.stage == "analyzer"
+                and request.max_output_tokens <= PROBE_OUTPUT_CAP
+                and request.messages == fixture_messages()
+            )
+            synthetic = (
+                schema is SmokeResult
+                and request.messages == (Message(role="user", content=SMOKE_PROMPT),)
+                and request.max_output_tokens <= SMOKE_OUTPUT_CAP
+            )
+            routing = model.config.extra_body.get("provider") if model is not None else None
+            scoped = (
+                self._live_smoke_scope is not None
+                and schema is not None
+                and request.stage in {"analyzer", "planner", "verifier", "repair"}
+                and isinstance(routing, dict)
+                and isinstance(routing.get("only"), list)
+                and len(routing["only"]) == 1
+                and (
+                    request.stage == "analyzer"
+                    or (routing.get("zdr") is True and routing.get("data_collection") == "deny")
+                )
+                and self._live_smoke_scope(request)
+            )
             if (
-                schema is not SmokeResult
-                or model is None
+                model is None
                 or request.model_id not in self._verified_live
-                or request.messages != (Message(role="user", content=SMOKE_PROMPT),)
-                or request.max_output_tokens > SMOKE_OUTPUT_CAP
-                or not is_free_probe_route(model)
+                or not (direct_fixture or (is_free_probe_route(model) and (synthetic or scoped)))
             ):
                 raise GatewayError("invalid_request")
         if schema is not None:
@@ -548,14 +592,28 @@ class ModelGateway:
                     self._disabled.add(prepared.model.config.id)
                     raise GatewayError("estimation_violation")
                 secrets = [prepared.model.credential, *prepared.model.extra_headers.values()]
-                if not reply.text or any(
+                if any(
                     secret.get_secret_value() in field
                     for secret in secrets
-                    for field in (reply.text, reply.model or "", reply.finish_reason or "")
+                    for field in (reply.text or "", reply.model or "", reply.finish_reason or "")
                 ):
                     raise GatewayError("malformed_response")
+                exhausted = (
+                    reply.finish_reason in {"length", "max_tokens"}
+                    or reply.output_tokens == prepared.output_tokens
+                )
+                if not reply.text or not reply.text.strip():
+                    raise GatewayError(
+                        "output_exhausted" if exhausted else "empty_response",
+                        retryable=True,
+                    )
                 if schema is not None:
-                    result = validate_json(reply.text, schema)
+                    try:
+                        result = validate_json(reply.text, schema)
+                    except GatewayError as exc:
+                        if exhausted:
+                            raise GatewayError("output_exhausted", retryable=True) from exc
+                        raise
             except (httpx.TimeoutException, TimeoutError):
                 error = GatewayError("timeout", retryable=True)
             except httpx.HTTPError:
@@ -588,7 +646,12 @@ class ModelGateway:
                 outcome = "cancelled"
             elif error is None:
                 outcome = "success" if reply and reply.text else "uncertain"
-            elif error.code in {"invalid_json", "schema_validation"}:
+            elif error.code in {
+                "invalid_json",
+                "schema_validation",
+                "empty_response",
+                "output_exhausted",
+            }:
                 outcome = "invalid_output"
             else:
                 outcome = "rejected" if error.definitive_rejection else "uncertain"

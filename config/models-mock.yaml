@@ -1,0 +1,19 @@
+# Synthetic tariffs exercise accounting. These models use local fixtures.
+models:
+  - &reference
+    id: mock-reference
+    model: mock-reference
+    api: openai
+    base_url: https://nubra-mock.invalid/v1
+    api_key_env: MOCK_TOKEN
+    context_window: 262144
+    notional_pricing: true
+    price_per_million_tokens: {input: 1.00, output: 1.00}
+    limits: {requests_per_minute: 600, tokens_per_minute: 4000000}
+  - <<: *reference
+    id: mock-economy
+    model: mock-economy
+    price_per_million_tokens: {input: 0.25, output: 0.25}
+  - <<: *reference
+    id: mock-independent-judge
+    model: mock-independent-judge
