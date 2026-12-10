@@ -1,13 +1,13 @@
-document_id,page,issue,status,recommended_action
-doc_03,1,Claude OCR-only word flag,claude_diagnostic_unverified,"Inspect page; flag is heuristic, not proof of missing text"
-doc_03,2,Claude OCR-only word flag; edited text possible,claude_diagnostic_unverified,Compare rendered page and extracted text
-doc_03,3,B.3 visible wording differs from hidden layer,assistant_visual_checked_pending_human,Manually approve visible text override; never cite misleading layer
-doc_03,4,C.4 third-party development / E.3 edited text,assistant_visual_checked_pending_human,Compare complete page and approve visible text override
-doc_03,5,Claude diagnostic no flag,claude_diagnostic_unverified,No flag does not certify accuracy
-doc_03,6,Claude OCR-only word flag,claude_diagnostic_unverified,Compare rendered page and extracted text
-doc_11,42,Visible items 2 and 3 disagree on registration wording,assistant_visual_checked_pending_human,Preserve both; include p43 and p45 and doc01 p2; do not silently correct
-doc_16,46,"Revision-marked text, concatenated clause numbering",previous_visual_check_pending_human,Exclude unreviewed revision text as operative; preserve original
-doc_16,123,Very low extracted text; essentially blank,previous_visual_check_pending_human,No blanket OCR requirement
-doc_16,151,Very low extracted text; diagram,previous_visual_check_pending_human,"Tag visual content, review relevance"
-doc_13,21,Historical law in footnotes,text_checked_pending_visual,Classify historical footnotes separately
-doc_14,21,Historical footnotes and effective date notes,text_checked_pending_visual,Preserve effective-date metadata; exclude old quoted law as current
+document_id,page,issue,status,recommended_action,prior_status,reviewer,review_date
+doc_03,1,Claude OCR-only word flag,human_approved,"Inspect page; flag is heuristic, not proof of missing text",claude_diagnostic_unverified,Syed Aftab,2026-12-10
+doc_03,2,Claude OCR-only word flag; edited text possible,human_approved,Compare rendered page and extracted text,claude_diagnostic_unverified,Syed Aftab,2026-12-10
+doc_03,3,B.3 visible wording differs from hidden layer,human_approved,Manually approve visible text override; never cite misleading layer,assistant_visual_checked_pending_human,Syed Aftab,2026-12-10
+doc_03,4,C.4 third-party development / E.3 edited text,human_approved,Compare complete page and approve visible text override,assistant_visual_checked_pending_human,Syed Aftab,2026-12-10
+doc_03,5,Claude diagnostic no flag,human_approved,No flag does not certify accuracy,claude_diagnostic_unverified,Syed Aftab,2026-12-10
+doc_03,6,Claude OCR-only word flag,human_approved,Compare rendered page and extracted text,claude_diagnostic_unverified,Syed Aftab,2026-12-10
+doc_11,42,Visible items 2 and 3 disagree on registration wording,human_approved,Preserve both; include p43 and p45 and doc01 p2; do not silently correct,assistant_visual_checked_pending_human,Syed Aftab,2026-12-10
+doc_16,46,"Revision-marked text, concatenated clause numbering",human_approved,Exclude unreviewed revision text as operative; preserve original,previous_visual_check_pending_human,Syed Aftab,2026-12-10
+doc_16,123,Very low extracted text; essentially blank,human_approved,No blanket OCR requirement,previous_visual_check_pending_human,Syed Aftab,2026-12-10
+doc_16,151,Very low extracted text; diagram,human_approved,"Tag visual content, review relevance",previous_visual_check_pending_human,Syed Aftab,2026-12-10
+doc_13,21,Historical law in footnotes,human_approved,Classify historical footnotes separately,text_checked_pending_visual,Syed Aftab,2026-12-10
+doc_14,21,Historical footnotes and effective date notes,human_approved,Preserve effective-date metadata; exclude old quoted law as current,text_checked_pending_visual,Syed Aftab,2026-12-10

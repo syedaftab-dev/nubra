@@ -169,15 +169,44 @@ async def test_anchor_expansion_prefers_located_quote_and_preserves_open_conflic
     assert resolved.chunks[-1].relationships[0].role == "source"
 
 
-def test_checked_in_registry_is_advisory_and_never_rejects_doc_10_on_metadata_alone() -> None:
+def test_approved_registry_applies_supersession_at_effective_date() -> None:
     review = AmendmentResolver.load()
     old = review.sources["doc_10"]
     hit = chunk("old", old.id, 1, document_name=old.filename, source_hash=old.sha256)
-    annotated = review.annotate(hit, as_of=AS_OF)
-    assert annotated.status == "candidate"
-    assert any(
-        rel.amendment.id == "a06" and rel.state == "advisory" for rel in annotated.relationships
+    before = review.annotate(hit, as_of=date(2026, 4, 29))
+    after = review.annotate(hit, as_of=date(2026, 4, 30))
+    assert before.status == "candidate"
+    assert after.status == "superseded"
+    assert (
+        next(rel for rel in after.relationships if rel.amendment.id == "a06").state == "effective"
     )
+
+
+def test_approved_registry_applies_exact_scope_and_keeps_conflicts_open() -> None:
+    review = AmendmentResolver.load()
+    original = review.sources["doc_01"]
+    hit = chunk(
+        "affected",
+        original.id,
+        6,
+        document_name=original.filename,
+        source_hash=original.sha256,
+        section="7(b)",
+        trusted_text=f"7(b) {QUOTE}",
+    )
+    mixed = hit.model_copy(update={"trusted_text": f"7(b) {QUOTE}\n7(c) A separate mock clause."})
+    assert review.annotate(hit, as_of=AS_OF).status == "amended"
+    assert review.annotate(mixed, as_of=AS_OF).status == "ambiguous"
+    outside = hit.model_copy(update={"page": 5})
+    assert review.annotate(outside, as_of=AS_OF).status == "candidate"
+
+    source = review.sources["doc_05"]
+    anchor = chunk(
+        "conflict", source.id, 15, document_name=source.filename, source_hash=source.sha256
+    )
+    conflict = review.annotate(anchor, as_of=AS_OF)
+    assert "c04" in conflict.conflict_ids
+    assert conflict.status == "ambiguous"
 
 
 def output() -> dict:

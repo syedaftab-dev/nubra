@@ -1,5 +1,7 @@
 schema_version: 1
-review_status: draft_pending_human_review
+review_status: human_approved
+reviewer: Syed Aftab
+review_date: '2026-12-10'
 as_of_date: '2026-12-09'
 citation_page_basis: 1-based physical PDF page; DOCX converted PDF pages not assigned yet
 source_policy: Only supplied files. Authority rank is a routing hint, not a substitute for scope, effective date
@@ -39,7 +41,9 @@ documents:
   - 4
   - 5
   - 6
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
   applicability_note: Original §7 timeline changed by doc_02; all brokers from 2026-04-01.
 - id: doc_02
   filename: 02_SEBI_2025-09-30_Glide-Path.pdf
@@ -64,7 +68,9 @@ documents:
   priority_review_pages:
   - 1
   - 2
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
   applicability_note: Milestone dates and 2026-04-01 all-broker applicability in §4–8; 29-Jul-2025 intermediate
     circular not supplied.
 - id: doc_03
@@ -95,7 +101,9 @@ documents:
   - 4
   - 5
   - 6
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
   qa_note: 'Visual/text mismatch: p3 B.3 and p4 C.4/E.3; QA p1–6 supplied by Claude, not certified. Use visually
     reviewed text overrides; never auto-trust OCR.'
 - id: doc_04
@@ -119,7 +127,9 @@ documents:
   - operational_modalities
   priority_review_pages:
   - 1
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: doc_05
   filename: 05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf
   issuer: NSE
@@ -152,7 +162,9 @@ documents:
   - 10
   - 11
   - 15
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: doc_06
   filename: 06_NSE_2025-07-22_Annexure-2_Empanelment-Criteria.docx
   issuer: NSE
@@ -174,7 +186,9 @@ documents:
   - ISO
   - VAPT
   priority_review_pages: []
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
   qa_note: DOCX page count intentionally null; convert once, hash conversion, confirm citation convention. Use clause
     anchors in registry.
 - id: doc_07
@@ -198,7 +212,9 @@ documents:
   - API
   - client_obligations
   priority_review_pages: []
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
   qa_note: DOCX page count intentionally null; convert once, hash conversion, confirm citation convention. Use clause
     anchors in registry.
 - id: doc_08
@@ -228,7 +244,9 @@ documents:
   - 2
   - 3
   - 4
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: doc_09
   filename: 09_NSE_2025-11-03_Retail-Algo-FAQ.pdf
   issuer: NSE
@@ -255,7 +273,9 @@ documents:
   - 1
   - 2
   - 3
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: doc_10
   filename: 10_NSE_2025-04-29_Trading-Software-Circular.pdf
   issuer: NSE
@@ -278,7 +298,9 @@ documents:
   - algo
   priority_review_pages:
   - 1
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: doc_11
   filename: 11_NSE_2026-04-30_Trading-Software-Circular.pdf
   issuer: NSE
@@ -316,7 +338,9 @@ documents:
   - 46
   - 47
   - 52
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: doc_12
   filename: 12_NSE_2026-11-20_Static-IP-Undertaking.pdf
   issuer: NSE
@@ -341,7 +365,9 @@ documents:
   priority_review_pages:
   - 1
   - 2
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: doc_13
   filename: 13_SEBI_RA-Regulations_as-of-2025-11-25.pdf
   issuer: SEBI
@@ -371,7 +397,9 @@ documents:
   - 21
   - 22
   - 23
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
   qa_note: Historical footnotes are non-operative; preserve amendment effective-date notes. Doc 14 changes relevant
     here effective 2026-11-09.
 - id: doc_14
@@ -402,7 +430,9 @@ documents:
   - 21
   - 22
   - 23
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
   qa_note: Historical footnotes are non-operative; preserve amendment effective-date notes. Doc 14 changes relevant
     here effective 2026-11-09.
 - id: doc_15
@@ -442,7 +472,9 @@ documents:
   - 60
   - 97
   - 98
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: doc_16
   filename: 16_SEBI_2026-06_Trading-Software-and-2FA.pdf
   issuer: SEBI
@@ -473,6 +505,8 @@ documents:
   - 50
   - 123
   - 151
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
   qa_note: Revision-marked text and merged clauses; exclude unreviewed revision-marked passages from operative citations.
     Date derived from filename only.

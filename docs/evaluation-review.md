@@ -6,7 +6,7 @@ Reviewed 22 optimization scenarios (57 key points) and 4 held-out scenarios (7 k
 
 ## Status contract
 
-`review_status: verified` means AI-assisted source review complete in these files, **not** independent human approval. `review_method` states that provenance; `human_review_status` retains the previous status (including the candidate’s reported quote checks). Do not report all data as human-verified. If the project’s strict evaluation gate requires human approval, use the separate human field and obtain that approval before calling results human-verified. The new optional metadata must be accepted by any strict JSON schema.
+`review_status: verified` records the AI-assisted source review, with its provenance in `review_method`. The separate `human_review_status: human_approved` records Syed Aftab’s December 10, 2026 approval of the optimization and holdout cases and their key points. Prior verification labels are retained where present.
 
 ## Changes in this pass
 

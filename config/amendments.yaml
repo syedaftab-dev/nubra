@@ -1,5 +1,7 @@
 schema_version: 1
-review_status: draft_pending_human_review
+review_status: human_approved
+reviewer: Syed Aftab
+review_date: '2026-12-10'
 as_of_date: '2026-12-09'
 semantics:
   direction: source modifies/clarifies target
@@ -28,7 +30,9 @@ amendments:
     source_check: text_match_pending_visual
     text_layer_match: true
     section: '8'
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a02
   source: doc_02
   target: doc_04
@@ -50,7 +54,9 @@ amendments:
     source_check: text_match_pending_visual
     text_layer_match: true
     section: '8'
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a03
   source: doc_08
   target: doc_05
@@ -71,7 +77,9 @@ amendments:
     quote: 'shall stand revised and these paras shall be read as under:'
     source_check: text_match_pending_visual
     text_layer_match: true
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a04
   source: doc_08
   target: doc_06
@@ -97,7 +105,9 @@ amendments:
     source_check: text_match_pending_visual
     text_layer_match: true
     section: '4.2'
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a05
   source: doc_08
   target: doc_05
@@ -128,7 +138,9 @@ amendments:
     quote: FINANCIAL DETAILS of Annexure 3 to be read as
     source_check: text_match_pending_visual
     text_layer_match: true
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a06
   source: doc_11
   target: doc_10
@@ -147,7 +159,9 @@ amendments:
     quote: This consolidated circular replaces earlier consolidated circular NSE/MSD/67753 dated April 29, 2025
     source_check: text_match_pending_visual
     text_layer_match: true
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a07
   source: doc_14
   target: doc_13
@@ -175,7 +189,9 @@ amendments:
     quote: clients which are institutional investors shall not be mandatory.
     source_check: text_match_pending_visual
     text_layer_match: true
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a08
   source: doc_12
   target: doc_05
@@ -201,7 +217,9 @@ amendments:
     quote: shall take an undertaking
     source_check: text_match_pending_visual
     text_layer_match: true
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a09
   source: doc_12
   target: doc_11
@@ -226,7 +244,9 @@ amendments:
     quote: provide Static IP access to retail clients who do not fall under the category
     source_check: text_match_pending_visual
     text_layer_match: true
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a10
   source: doc_11
   target: doc_05
@@ -246,7 +266,9 @@ amendments:
     quote: client is not required to participate in the monthly mock trading sessions
     source_check: text_match_pending_visual
     text_layer_match: true
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: a11
   source: doc_14
   target: doc_15
@@ -269,7 +291,9 @@ amendments:
       shall not be mandatory.
     source_check: text_match_pending_visual
     text_layer_match: true
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 conflicts:
 - id: c01
   anchors:
@@ -289,7 +313,9 @@ conflicts:
     generic ID for unregistered client algos.
   resolution_policy: Give established threshold and generic tagging; disclose exact inconsistent wording and ask
     exchange about administrative generic registration, not claim all below-threshold algos need individual registration.
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: c02
   anchors:
   - document_id: doc_03
@@ -304,7 +330,9 @@ conflicts:
   note: 03 includes third-party-developed algos in tech-savvy category; 12 requires self-development for client
     static IP.
   resolution_policy: Use 12 for static-IP access, no misclassification. Mixed/co-developed boundary may need confirmation.
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: c03
   anchors:
   - document_id: doc_03
@@ -328,7 +356,9 @@ conflicts:
   note: Earlier general wording vs specific static IP clarification.
   resolution_policy: Circulars control over FAQ; newer 12 expressly restricts client-end static IP to qualifying
     clients. Do not treat a vendor IP as automatically approved.
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: c04
   anchors:
   - document_id: doc_05
@@ -342,7 +372,9 @@ conflicts:
     section: '3.2'
   note: Mock participation discrepancy is addressed explicitly in later 11 p21.
   resolution_policy: Do not score as inherently unsettled; distinguish individual participation from member testing.
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
 - id: c05
   anchors:
   - document_id: doc_03
@@ -359,4 +391,6 @@ conflicts:
     section: 8.3.2.2
   note: 11 consolidates standards; only 10 explicitly replaced in 11 p1.
   resolution_policy: Treat as overlapping evidence, not blanket repeal of 03.
-  review_status: pending_human
+  review_status: human_approved
+  reviewer: Syed Aftab
+  review_date: '2026-12-10'
