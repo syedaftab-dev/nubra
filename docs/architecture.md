@@ -24,7 +24,7 @@ flowchart TD
     Plan -. model call .-> Gateway
     Verify -. model call .-> Gateway
     Eval -. judge call .-> Gateway
-    Gateway --> Policy["Redis global budget, limits, and cooldowns"]
+    Gateway --> Policy["Redis global budget and sliding-window RPM/TPM"]
     Gateway --> Providers["Configured model providers"]
 ```
 
@@ -47,4 +47,4 @@ Scenarios, retrieved excerpts, and model output cross trust boundaries. The pipe
 
 ## Async execution and spend
 
-Each worker owns its async clients and per-request budget state. Redis will coordinate global budget reservations, provider cooldowns, and rolling-window limits using Lua and Redis server time. Expired reservations become uncertain expenditure, and accounting failures fail closed. Blocking embedding inference runs off the event loop. The gateway releases locks before network calls or sleep and reconciles each attempt.
+Each worker owns its async clients and per-request budget state. Redis will coordinate global budget reservations and sliding-window RPM/TPM using Lua and Redis server time. Expired reservations become uncertain expenditure, and accounting failures fail closed. Blocking embedding inference runs off the event loop. The gateway releases locks before network calls or sleep and reconciles each attempt.

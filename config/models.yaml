@@ -1,28 +1,57 @@
-# There are no enabled providers in the baseline. Verify access, pricing, and
-# limits before adding a model. Environment variable names identify secrets.
-models: []
-
-# Illustrative record shape with placeholder numbers. These are not market
-# prices or provider quotas. Use openai_compatible or anthropic_messages.
-#
-# models:
-#   - id: example-disabled
-#     enabled: false
-#     api: openai_compatible
-#     base_url: https://provider.example.invalid/v1
-#     api_key_env: GROQ_API_KEY
-#     model: replace-with-verified-model-id
-#     price_per_million_tokens:
-#       input: 0
-#       output: 0
-#     limits:
-#       requests_per_minute: 1
-#       tokens_per_minute: 1
-#       requests_per_day: null
-#       tokens_per_day: null
-#     notional_pricing: false
-#     capabilities:
-#       max_output_tokens_param: null
-#       max_output_tokens: null
-#       supports_temperature: null
-#       supports_system_role: null
+# OpenRouter :free catalog routes. Quota values below are local development
+# caps. Account-specific TPM was unavailable. Notional prices use the paid
+# sibling's catalog rates per million tokens. The probe checks the zero-price route.
+models:
+  - &openrouter
+    id: router-liquid
+    api: openai
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    model: liquid/lfm-3-1.7b:free
+    price_per_million_tokens: {input: 0.08, output: 0.20}
+    notional_pricing: true
+    context_window: 262144
+    max_output_tokens: 8192
+    max_tokens_param: max_tokens
+    supports_temperature: true
+    shared_quota_group: openrouter-free
+    limits: {requests_per_minute: 5, tokens_per_minute: 8192, requests_per_day: 12}
+    extra_body:
+      provider:
+        allow_fallbacks: false
+        max_price: {prompt: 0, completion: 0, request: 0}
+  - <<: *openrouter
+    id: router-gemma26
+    model: google/gemma-4-26b-a4b-it:free
+    price_per_million_tokens: {input: 0.0765, output: 0.2295}
+    max_output_tokens: 32768
+  - <<: *openrouter
+    id: router-gemma31
+    model: google/gemma-4-31b-it:free
+    price_per_million_tokens: {input: 0.20, output: 0.40}
+    max_output_tokens: 32768
+  - <<: *openrouter
+    id: router-flint
+    model: recursive/flint-v1.1:free
+    price_per_million_tokens: {input: 0, output: 0}
+    notional_pricing: false
+    max_output_tokens: 235929
+  - <<: *openrouter
+    id: router-ember
+    model: meta/muse-ember-1.1:free
+    price_per_million_tokens: {input: 0, output: 0}
+    notional_pricing: false
+    context_window: 1048576
+    max_output_tokens: 524288
+  - id: groq-oss20
+    enabled: false
+    api: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: openai/gpt-oss-20b
+    price_per_million_tokens: {input: 0.17, output: 0.36}
+    context_window: 131072
+    max_output_tokens: 65536
+    max_tokens_param: max_completion_tokens
+    supports_temperature: false
+    limits: {requests_per_minute: 1, tokens_per_minute: 4096, requests_per_day: 1}

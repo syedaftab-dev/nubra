@@ -29,6 +29,15 @@ def parse_args() -> argparse.Namespace:
     load.add_argument("--batch-size", type=int, default=24)
     commands.add_parser("prepare-models")
     commands.add_parser("status")
+    model_commands = commands.add_parser("models").add_subparsers(
+        dest="models_command", required=True
+    )
+    check = model_commands.add_parser("check")
+    check.add_argument("--registry", type=Path, default=Path("config/models.yaml"))
+    check.add_argument("--pipeline", type=Path, default=Path("config/pipeline.yaml"))
+    check.add_argument("--selected", type=Path, default=Path("config/selected.yaml"))
+    check.add_argument("--live", action="store_true")
+    check.add_argument("--model", action="append", dest="model_ids")
     query = commands.add_parser("query")
     query.add_argument("text")
     query.add_argument("--mode", choices=["dense", "sparse", "hybrid"], default="hybrid")
@@ -49,6 +58,12 @@ def parse_args() -> argparse.Namespace:
 
 
 async def run(args: argparse.Namespace) -> dict | list:
+    if args.command == "models":
+        from planner.gateway.probe import check_models
+
+        return await check_models(
+            args.registry, args.pipeline, args.selected, live=args.live, model_ids=args.model_ids
+        )
     embeddings = LocalEmbeddings(args.model_cache, download=args.command == "prepare-models")
     if args.command == "prepare-models":
         await asyncio.to_thread(embeddings.passage_batch, ["Local embedding cache verification"])

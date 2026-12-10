@@ -22,6 +22,7 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./data/processed/models:/app/data/processed/models:ro
+      - ./config:/app/config:ro
 
   qdrant:
     image: qdrant/qdrant:v1.16.3

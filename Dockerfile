@@ -14,7 +14,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project
 
 COPY planner/ ./planner/
-COPY config/models.yaml ./config/models.yaml
+COPY config/models.yaml config/pipeline.yaml ./config/
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable \
     && groupadd --gid 10001 planner \
     && useradd --uid 10001 --gid planner --no-create-home planner

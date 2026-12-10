@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import (
@@ -15,8 +18,11 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    JsonValue,
     PositiveInt,
     RedisDsn,
+    TypeAdapter,
+    field_validator,
     model_validator,
 )
 
@@ -58,12 +64,12 @@ class Settings(BaseModel):
 
 
 class RegistryModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, frozen=True)
 
 
 class TokenPrice(RegistryModel):
-    input: Money
-    output: Money
+    input: Annotated[Money, Field(max_digits=18, decimal_places=10)]
+    output: Annotated[Money, Field(max_digits=18, decimal_places=10)]
 
 
 class ModelLimits(RegistryModel):
@@ -80,17 +86,154 @@ class ModelCapabilities(RegistryModel):
     supports_system_role: bool | None = None
 
 
+OutputParameter = Literal["max_tokens", "max_completion_tokens", "max_output_tokens"]
+EnvName = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
+ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+URL_COMPONENT = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+HEADER_NAME = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+PROTECTED_BODY = {
+    "model",
+    "models",
+    "messages",
+    "system",
+    "stream",
+    "stream_options",
+    "temperature",
+    "max_tokens",
+    "max_completion_tokens",
+    "max_output_tokens",
+    "api_key",
+    "authorization",
+    "timeout",
+    "deadline",
+    "n",
+    "best_of",
+    "tools",
+    "tool_choice",
+    "functions",
+    "function_call",
+}
+PROTECTED_HEADERS = {
+    "authorization",
+    "proxy-authorization",
+    "host",
+    "api-key",
+    "x-api-key",
+    "x-goog-api-key",
+    "anthropic-version",
+    "content-type",
+    "content-length",
+    "connection",
+    "transfer-encoding",
+    "cookie",
+    "accept-encoding",
+}
+
+
+class TokenEstimation(RegistryModel):
+    tokens_per_utf8_byte: Decimal = Field(
+        Decimal("1"), ge=1, le=10, allow_inf_nan=False, max_digits=5, decimal_places=3
+    )
+    overhead_tokens: PositiveInt = 96
+
+
 class ModelConfig(RegistryModel):
     id: NonEmptyString
-    api: Literal["openai_compatible", "anthropic_messages"]
-    base_url: AnyHttpUrl
-    api_key_env: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
+    api: Literal["openai", "anthropic", "openai_compatible", "anthropic_messages"]
+    base_url: NonEmptyString
+    api_key_env: EnvName
     model: NonEmptyString
     price_per_million_tokens: TokenPrice
     limits: ModelLimits
     enabled: bool = True
     notional_pricing: bool = False
+    context_window: PositiveInt | None = None
+    max_output_tokens: PositiveInt | None = None
+    shared_quota_group: NonEmptyString | None = None
+    max_tokens_param: OutputParameter | None = None
+    supports_temperature: bool | None = None
+    extra_body: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
+    extra_headers: dict[str, str] = Field(default_factory=dict, repr=False)
+    token_estimation: TokenEstimation = Field(default_factory=TokenEstimation)
     capabilities: ModelCapabilities = Field(default_factory=ModelCapabilities)
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        probe = ENV_REFERENCE.sub("env-placeholder", value)
+        parsed = urlsplit(probe)
+        original = urlsplit(value)
+        if (
+            ENV_REFERENCE.search(original.netloc)
+            or re.search(r"[\x00-\x20{}$]", probe)
+            or parsed.username is not None
+            or parsed.password is not None
+            or "?" in value
+            or "#" in value
+        ):
+            raise ValueError("base URL must be an HTTP URL with path-only environment references")
+        try:
+            TypeAdapter(AnyHttpUrl).validate_python(probe)
+        except ValueError:
+            raise ValueError("base URL is invalid") from None
+        return value.rstrip("/")
+
+    @field_validator("extra_body")
+    @classmethod
+    def validate_extra_body(cls, body: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        if PROTECTED_BODY & {key.lower() for key in body}:
+            raise ValueError("extra body overrides a gateway-controlled field")
+        try:
+            json.dumps(body, allow_nan=False)
+        except (ValueError, RecursionError):
+            raise ValueError("extra body must contain finite JSON values") from None
+        return body
+
+    @field_validator("extra_headers")
+    @classmethod
+    def validate_extra_headers(cls, headers: dict[str, str]) -> dict[str, str]:
+        names = {name.lower() for name in headers}
+        if PROTECTED_HEADERS & names or len(names) != len(headers):
+            raise ValueError("extra header overrides a gateway-controlled field or is duplicated")
+        if any(
+            not HEADER_NAME.fullmatch(name) or not ENV_REFERENCE.fullmatch(value)
+            for name, value in headers.items()
+        ):
+            raise ValueError("extra headers must reference environment variables")
+        return headers
+
+    @property
+    def protocol(self) -> Literal["openai", "anthropic"]:
+        return "openai" if self.api in {"openai", "openai_compatible"} else "anthropic"
+
+    @property
+    def output_parameter(self) -> str:
+        return self.max_tokens_param or self.capabilities.max_output_tokens_param or "max_tokens"
+
+    @property
+    def output_limit(self) -> int | None:
+        values = [v for v in (self.max_output_tokens, self.capabilities.max_output_tokens) if v]
+        return min(values) if values else None
+
+    @property
+    def accepts_temperature(self) -> bool:
+        if self.supports_temperature is not None:
+            return self.supports_temperature
+        return self.capabilities.supports_temperature is not False
+
+    @model_validator(mode="after")
+    def validate_output_fields(self) -> Self:
+        if self.output_parameter not in {
+            "max_tokens",
+            "max_completion_tokens",
+            "max_output_tokens",
+        }:
+            raise ValueError("unsupported output token parameter")
+        if self.protocol == "anthropic" and self.output_parameter != "max_tokens":
+            raise ValueError("Anthropic requires max_tokens")
+        if self.context_window is not None and (self.output_limit or 0) >= self.context_window:
+            raise ValueError("output token limit must be smaller than the context window")
+        return self
 
 
 class ModelRegistry(RegistryModel):

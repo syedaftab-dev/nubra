@@ -2,7 +2,7 @@
 
 Nubra Compliance Planner is a planned regulatory compliance engine for business scenarios. It will use the supplied regulatory corpus to produce a cited compliance plan, flag prohibited activities with compliant alternatives, and identify unresolved questions. Responses will record model usage, token counts, cost, and latency.
 
-**Current status.** The API skeleton, offline ingestion, Qdrant hybrid retrieval, and independent retrieval evaluation are implemented. Planning, the SDK, and model evaluation follow in later phases.
+**Current status.** The API skeleton, offline ingestion, Qdrant hybrid retrieval, retrieval evaluation, and development model gateway are implemented. Planning, distributed model accounting, the SDK, and answer-quality evaluation follow in later phases.
 
 ## Run the infrastructure
 
@@ -47,6 +47,7 @@ The evaluation report is written to `data/processed/retrieval-evaluation.json`. 
 
 - [Project plan and acceptance criteria](docs/project-plan.md)
 - [Architecture](docs/architecture.md)
+- [Gateway configuration and provider verification](docs/gateway.md)
 - [Frozen high-level design](docs/HLD.md)
 - [Engineering decisions](docs/engineering-decisions.md)
 - [Experiment log](docs/experiment-log.md)

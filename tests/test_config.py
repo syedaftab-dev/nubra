@@ -61,7 +61,8 @@ def test_invalid_environment_is_rejected(key: str, value: str) -> None:
 
 def test_model_registry_template_and_optional_fields() -> None:
     root = Path(__file__).resolve().parents[1]
-    assert load_model_registry(root / "config" / "models.yaml").models == []
+    registry = load_model_registry(root / "config" / "models.yaml")
+    assert registry.models and any(model.enabled for model in registry.models)
 
     example = {
         "id": "test-model",

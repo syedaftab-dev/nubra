@@ -6,5 +6,8 @@
 !README.md
 !planner/
 !planner/*.py
+!planner/gateway/
+!planner/gateway/*.py
 !config/
 !config/models.yaml
+!config/pipeline.yaml
