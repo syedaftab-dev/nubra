@@ -1,6 +1,8 @@
 services:
   api:
-    build: .
+    build:
+      context: .
+      target: api
     env_file:
       - path: .env
         required: false
@@ -18,6 +20,8 @@ services:
       - redis
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data/processed/models:/app/data/processed/models:ro
 
   qdrant:
     image: qdrant/qdrant:v1.16.3
@@ -29,6 +33,22 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
     volumes:
       - redis_data:/data
+
+  ingest:
+    profiles: ["ingestion"]
+    build:
+      context: .
+      target: ingestion
+    depends_on:
+      - qdrant
+    environment:
+      QDRANT_URL: http://qdrant:6333
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+      - ./data/processed:/app/data/processed
+      - ./config/corpus_manifest.yaml:/app/config/corpus_manifest.yaml:ro
+      - ./config/amendments.yaml:/app/config/amendments.yaml:ro
+      - ./page_qa_review.csv:/app/page_qa_review.csv:ro
 
 volumes:
   qdrant_data:

@@ -13,13 +13,10 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 
 from planner.config import Settings
+from planner.knowledge import KNOWLEDGE_COLLECTION, published_manifest
 
 CONNECT_TIMEOUT_S = 2
 PROBE_TIMEOUT_S = 3
-KNOWLEDGE_COLLECTION = "nubra_regulatory"
-DENSE_VECTOR_NAME = "dense"
-SPARSE_VECTOR_NAME = "sparse"
-DENSE_VECTOR_SIZE = 384
 
 
 def create_redis_client(settings: Settings) -> Redis:
@@ -71,18 +68,10 @@ class Infrastructure:
             async with asyncio.timeout(PROBE_TIMEOUT_S):
                 await self.qdrant.info()
                 qdrant_ready = True
-                collection = await self.qdrant.get_collection(KNOWLEDGE_COLLECTION)
+                manifest = await published_manifest(self.qdrant, KNOWLEDGE_COLLECTION)
         except UnexpectedResponse as exc:
             return (qdrant_ready and exc.status_code == 404, False)
         except (ResponseHandlingException, TimeoutError, OSError):
             return (qdrant_ready, False)
 
-        params = collection.config.params
-        dense = params.vectors.get(DENSE_VECTOR_NAME) if isinstance(params.vectors, dict) else None
-        index_ready = bool(
-            collection.points_count
-            and dense
-            and dense.size == DENSE_VECTOR_SIZE
-            and SPARSE_VECTOR_NAME in (params.sparse_vectors or {})
-        )
-        return (True, index_ready)
+        return (True, manifest is not None)

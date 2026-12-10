@@ -13,12 +13,15 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from planner.api import create_app
 from planner.config import Settings
-from planner.infrastructure import (
+from planner.infrastructure import Infrastructure
+from planner.knowledge import (
     DENSE_VECTOR_NAME,
     DENSE_VECTOR_SIZE,
+    INDEX_METADATA,
     KNOWLEDGE_COLLECTION,
     SPARSE_VECTOR_NAME,
-    Infrastructure,
+    IndexManifest,
+    fingerprint,
 )
 
 
@@ -34,11 +37,30 @@ def clients() -> tuple[AsyncMock, AsyncMock]:
                 size=DENSE_VECTOR_SIZE, distance=models.Distance.COSINE
             )
         },
-        sparse_vectors={SPARSE_VECTOR_NAME: models.SparseVectorParams()},
+        sparse_vectors={
+            SPARSE_VECTOR_NAME: models.SparseVectorParams(modifier=models.Modifier.IDF)
+        },
+    )
+    inputs = {"synthetic_test": True}
+    identity = fingerprint(inputs)
+    collection = f"{KNOWLEDGE_COLLECTION}_{identity[:16]}_synthetic"
+    manifest = IndexManifest(
+        fingerprint=identity,
+        collection=collection,
+        complete=True,
+        point_count=2,
+        inputs=inputs,
     )
     qdrant.get_collection.return_value = SimpleNamespace(
-        points_count=2, config=SimpleNamespace(params=params)
+        points_count=2,
+        config=SimpleNamespace(params=params, metadata={INDEX_METADATA: manifest.model_dump()}),
     )
+    qdrant.get_collection_aliases.return_value = models.CollectionsAliasesResponse(
+        aliases=[
+            models.AliasDescription(alias_name=KNOWLEDGE_COLLECTION, collection_name=collection),
+        ]
+    )
+    qdrant.count.return_value = models.CountResult(count=2)
     return redis, qdrant
 
 
@@ -76,6 +98,9 @@ def test_liveness_and_client_lifecycle(clients: tuple[AsyncMock, AsyncMock]) -> 
         ("collection_missing", "knowledge_index_unavailable"),
         ("collection_empty", "knowledge_index_unavailable"),
         ("collection_wrong_vectors", "knowledge_index_unavailable"),
+        ("collection_incomplete", "knowledge_index_unavailable"),
+        ("collection_wrong_fingerprint", "knowledge_index_unavailable"),
+        ("collection_not_published", "knowledge_index_unavailable"),
     ],
 )
 def test_readiness(
@@ -91,9 +116,15 @@ def test_readiness(
             404, "Not Found", b"", httpx.Headers()
         )
     elif condition == "collection_empty":
-        qdrant.get_collection.return_value.points_count = 0
+        qdrant.count.return_value = models.CountResult(count=0)
     elif condition == "collection_wrong_vectors":
         qdrant.get_collection.return_value.config.params.sparse_vectors = None
+    elif condition == "collection_incomplete":
+        qdrant.get_collection.return_value.config.metadata[INDEX_METADATA]["complete"] = False
+    elif condition == "collection_wrong_fingerprint":
+        qdrant.get_collection.return_value.config.metadata[INDEX_METADATA]["inputs"] = {}
+    elif condition == "collection_not_published":
+        qdrant.get_collection_aliases.return_value.aliases = []
 
     app = create_app(
         Settings.from_env({}),
