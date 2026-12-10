@@ -1,7 +1,7 @@
 """One bounded repair pass and assembly of a verified internal plan."""
 
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 from pydantic import Field
@@ -92,6 +92,7 @@ class VerifiedPlan:
     open_questions: tuple[UnresolvedQuestion, ...]
     validation_issues: tuple[ValidationIssue, ...]
     attempts: tuple[AttemptUsage, ...]
+    evidence: dict[str, ResolvedEvidence] = field(default_factory=dict, repr=False)
 
 
 def _supported(items: tuple[CheckedItem, ...], batch: VerificationBatch) -> tuple[CheckedItem, ...]:
@@ -326,6 +327,7 @@ async def verify_and_repair(
         tuple(questions),
         checked.issues,
         state.context.attempts,
+        supplied,
     )
 
 

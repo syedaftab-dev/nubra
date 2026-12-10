@@ -18,6 +18,7 @@ class WorkflowState(TypedDict):
     scenario: str
     context: RequestContext
     deadline: float
+    optimization: NotRequired[bool]
     pipeline: NotRequired[PipelineState]
     resolved: NotRequired[ResolvedContext]
     draft: NotRequired[UnverifiedPlanDraft]
@@ -33,7 +34,12 @@ def compile_workflow(
     async def retrieve(state: WorkflowState) -> dict[str, PipelineState]:
         return {
             "pipeline": await analyze_and_retrieve(
-                state["scenario"], gateway, retriever, state["context"], deadline=state["deadline"]
+                state["scenario"],
+                gateway,
+                retriever,
+                state["context"],
+                deadline=state["deadline"],
+                optimization=state.get("optimization", False),
             )
         }
 

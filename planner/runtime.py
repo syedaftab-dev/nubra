@@ -1,6 +1,7 @@
 """Worker-local graph, gateway, and index retrieval dependencies."""
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,7 +33,12 @@ class PlanRuntime:
 
 
 def build_mock_runtime(
-    settings: Settings, qdrant: AsyncQdrantClient, budgets: BudgetStore, limiter: RateLimiter
+    settings: Settings,
+    qdrant: AsyncQdrantClient,
+    budgets: BudgetStore,
+    limiter: RateLimiter,
+    *,
+    handler: Callable[[httpx.Request], httpx.Response] = mock_completion,
 ) -> PlanRuntime:
     resolver = AmendmentResolver.load()
     retriever = Retriever(qdrant, LocalEmbeddings(Path("data/processed/models")))
@@ -72,7 +78,7 @@ def build_mock_runtime(
         budgets,
         limiter,
         pipeline=pipeline,
-        transport=httpx.MockTransport(mock_completion),
+        transport=httpx.MockTransport(handler),
     )
     return PlanRuntime(
         compile_workflow(settings, gateway, retriever, resolver),
