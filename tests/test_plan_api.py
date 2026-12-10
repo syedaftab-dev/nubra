@@ -1,0 +1,181 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import httpx
+import pytest
+import test_api
+from demo_analyzer_retrieval import mock_gateway, mock_reply
+from fastapi.testclient import TestClient
+from qdrant_client import models
+from redis.exceptions import ConnectionError as RedisConnectionError
+from test_amendment_planner import QUOTE, chunk, resolver
+from test_verification import payload, response, step
+
+from planner.api import create_app
+from planner.config import Settings
+from planner.retrieval import Retriever
+from planner.runtime import PlanRuntime
+from planner.workflow import compile_workflow
+
+clients = test_api.clients
+
+
+def app_for(clients, provider, *, price=0, embedding_error=None):
+    redis, qdrant = clients
+    settings = Settings(plan_mode="mock", workers=1)
+    hit = chunk("live", "old", 2)
+    qdrant.query_points.return_value = SimpleNamespace(
+        points=[models.ScoredPoint(id=1, version=0, score=1.0, payload=hit.model_dump())]
+    )
+
+    def factory(config, client):
+        embeddings = AsyncMock()
+        embeddings.query.return_value = ([1.0], models.SparseVector(indices=[1], values=[1.0]))
+        embeddings.query.side_effect = embedding_error
+        retriever = Retriever(client, embeddings)
+        gateway = mock_gateway(provider, context_window=32768, price=price)
+        return PlanRuntime(
+            compile_workflow(config, gateway, retriever, resolver()),
+            gateway,
+            asyncio.Semaphore(config.max_inflight),
+            retriever,
+        )
+
+    factory_spy = Mock(side_effect=factory)
+    return create_app(
+        settings,
+        qdrant_factory=Mock(return_value=qdrant),
+        redis_factory=Mock(return_value=redis),
+        mock_runtime_factory=factory_spy,
+    ), factory_spy
+
+
+def normal_provider(request):
+    data = payload(request)
+    if "evidence" not in data:
+        return mock_reply({"elements": [{"id": "e1", "concern": "API", "queries": ["API access"]}]})
+    if "analysis" in data:
+        return mock_reply({"plan": [step()], "not_allowed": [], "open_questions": []})
+    return response(data)
+
+
+def test_graph_compiles_once_and_returns_assignment_shape(clients):
+    redis, _ = clients
+    redis.ping.side_effect = RedisConnectionError("offline")
+    app, factory = app_for(clients, normal_provider)
+    with TestClient(app) as client:
+        assert client.get("/healthz").headers["X-Nubra-Mode"] == "mock"
+        assert client.get("/readyz").status_code == 200
+        for _ in range(2):
+            result = client.post("/v1/plan", json={"scenario": "Check API access."})
+            assert result.status_code == 200, result.text
+            assert result.headers["X-Nubra-Mode"] == "mock"
+            doc = result.json()
+            assert set(doc) == {"plan", "not_allowed", "open_questions", "usage"}
+            assert doc["plan"][0]["citations"] == [
+                {"document": "old.pdf", "page": 2, "quote": QUOTE}
+            ]
+            assert doc["usage"]["input_tokens"] == 600
+            assert doc["usage"]["output_tokens"] == 540
+            assert set(doc["usage"]["models"]) == {"analyzer", "planner", "verifier"}
+    factory.assert_called_once()
+    redis.ping.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"scenario": "  "},
+        {"scenario": "x", "unexpected": 1},
+        {"scenario": 12},
+        {"scenario": "x", "max_cost_usd": -1},
+        {"scenario": "x", "max_cost_usd": "0.25"},
+    ],
+)
+def test_malformed_requests_do_not_call_provider(clients, data):
+    provider = Mock(side_effect=AssertionError("unexpected provider call"))
+    app, _ = app_for(clients, provider)
+    with TestClient(app) as client:
+        result = client.post("/v1/plan", json=data)
+        assert result.status_code == 422
+        assert result.json()["error"]["type"] == "invalid_request"
+    provider.assert_not_called()
+
+
+def test_budget_rejects_before_dispatch(clients):
+    provider = Mock(side_effect=AssertionError("unexpected provider call"))
+    app, _ = app_for(clients, provider, price=1)
+    with TestClient(app) as client:
+        result = client.post("/v1/plan", json={"scenario": "API access", "max_cost_usd": 0})
+        assert result.status_code == 402
+        assert result.json()["error"]["type"] == "budget_exceeded"
+    provider.assert_not_called()
+
+
+def test_retry_usage_and_bounded_repair_do_not_expose_bad_citations(clients):
+    calls = []
+
+    def provider(request):
+        data = payload(request)
+        calls.append(data)
+        if len(calls) == 1:
+            return httpx.Response(503, json={"error": {"message": "hidden details"}})
+        if "analysis" in data:
+            return mock_reply({"plan": [step(key="fake")], "not_allowed": [], "open_questions": []})
+        if "targets" in data:
+            assert data["validation_issues"][0]["code"] == "unknown_evidence"
+            return mock_reply({"proposals": [{"target_id": "g-e1", "claim": step()}]})
+        if "claims" in data and data["claims"]:
+            return response(data, "unsupported")
+        return normal_provider(request)
+
+    app, _ = app_for(clients, provider, price=1)
+    with TestClient(app) as client:
+        result = client.post("/v1/plan", json={"scenario": "Check API access."})
+        assert result.status_code == 200, result.text
+        doc = result.json()
+        assert len(calls) == 6
+        assert sum("targets" in call for call in calls) == 1
+        assert not doc["plan"] and doc["open_questions"]
+        assert doc["usage"]["input_tokens"] == 1000
+        assert doc["usage"]["output_tokens"] == 900
+        assert doc["usage"]["cost_usd"] > 0.0019
+        assert "repair" in doc["usage"]["models"]
+
+
+def test_provider_failure_is_sanitized(clients):
+    app, _ = app_for(clients, lambda _: httpx.Response(401, text="private provider error"))
+    with TestClient(app) as client:
+        result = client.post("/v1/plan", json={"scenario": "Check API access."})
+        assert result.status_code == 502
+        assert result.json()["error"]["type"] == "authentication"
+        assert "private" not in result.text
+
+
+def test_health_and_readiness_report_embedding_failure(clients):
+    app, _ = app_for(clients, normal_provider, embedding_error=ValueError("cache missing"))
+    with TestClient(app) as client:
+        assert client.get("/healthz").status_code == 200
+        for result in (
+            client.get("/readyz"),
+            client.post("/v1/plan", json={"scenario": "API access"}),
+        ):
+            assert result.status_code == 503
+            assert result.json()["error"]["type"] == "embeddings_unavailable"
+
+
+@pytest.mark.parametrize(
+    ("mode", "workers", "error"),
+    [
+        ("mock", 2, "WORKERS=1"),
+        ("live", 2, "WORKERS=1"),
+        ("live", 1, "processing permission"),
+    ],
+)
+def test_unsafe_startup_is_rejected(mode, workers, error):
+    with (
+        pytest.raises(RuntimeError, match=error),
+        TestClient(create_app(Settings(plan_mode=mode, workers=workers))),
+    ):
+        pytest.fail("Unsafe runtime started")

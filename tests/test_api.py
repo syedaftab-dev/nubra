@@ -153,7 +153,7 @@ def test_structured_http_error(clients: tuple[AsyncMock, AsyncMock]) -> None:
         qdrant_factory=Mock(return_value=qdrant),
     )
     with TestClient(app) as client:
-        response = client.post("/v1/plan")
+        response = client.post("/missing")
     assert response.status_code == 404
     assert response.json() == {"error": {"type": "not_found", "message": "Not Found"}}
     assert response.headers["X-Request-ID"]

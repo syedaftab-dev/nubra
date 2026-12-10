@@ -90,6 +90,7 @@ class AttemptUsage(BaseModel):
     model_config = ConfigDict(frozen=True)
     stage: Stage
     model_id: str
+    actual_provider_model: str | None = None
     attempt_number: PositiveInt
     input_tokens: int | None
     output_tokens: int | None

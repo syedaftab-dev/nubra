@@ -191,6 +191,10 @@ class ModelGateway:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    @property
+    def accounting_available(self) -> bool:
+        return not self._accounting_failed
+
     def request_for(
         self,
         stage: Stage,
@@ -579,6 +583,9 @@ class ModelGateway:
                 AttemptUsage(
                     stage=request.stage,
                     model_id=prepared.model.config.id,
+                    actual_provider_model=reply.model
+                    if reply and reply.model and PROVIDER_LABEL.fullmatch(reply.model)
+                    else None,
                     attempt_number=number,
                     input_tokens=inputs,
                     output_tokens=outputs,

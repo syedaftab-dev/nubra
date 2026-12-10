@@ -12,6 +12,8 @@ services:
       REQUEST_DEADLINE_S: ${REQUEST_DEADLINE_S:-120}
       MAX_INFLIGHT: ${MAX_INFLIGHT:-64}
       WORKERS: ${WORKERS:-2}
+      PLAN_MODE: ${PLAN_MODE:-disabled}
+      HF_HUB_OFFLINE: "1"
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
       AS_OF_DATE: ${AS_OF_DATE:-}

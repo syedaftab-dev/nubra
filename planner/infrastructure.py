@@ -46,7 +46,7 @@ class Readiness:
 
 @dataclass(frozen=True)
 class Infrastructure:
-    redis: Redis
+    redis: Redis | None
     qdrant: AsyncQdrantClient
 
     async def readiness(self) -> Readiness:
@@ -56,6 +56,8 @@ class Infrastructure:
         return Readiness(redis_ready, qdrant_ready, index_ready)
 
     async def _probe_redis(self) -> bool:
+        if self.redis is None:
+            return True
         try:
             async with asyncio.timeout(PROBE_TIMEOUT_S):
                 return bool(await self.redis.ping())

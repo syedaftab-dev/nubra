@@ -1,23 +1,30 @@
-"""FastAPI entry point for liveness and infrastructure readiness."""
+"""FastAPI entry point for health probes and verified compliance plans."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from http import HTTPStatus
-from time import perf_counter
+from time import monotonic, perf_counter
 from uuid import uuid4
 
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from qdrant_client import AsyncQdrantClient
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 from redis.asyncio import Redis
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, Response
 
 from planner.config import Settings
+from planner.gateway import RequestContext
+from planner.gateway.accounting import RequestBudget
+from planner.gateway.contracts import GatewayError
 from planner.infrastructure import Infrastructure, create_qdrant_client, create_redis_client
+from planner.plan_api import PlanRequest, PlanResponse, assemble_response
+from planner.runtime import PlanRuntime, build_mock_runtime
 
 log = structlog.wrap_logger(
     structlog.PrintLogger(),
@@ -44,21 +51,41 @@ def create_app(
     *,
     redis_factory: Callable[[Settings], Redis] = create_redis_client,
     qdrant_factory: Callable[[Settings], AsyncQdrantClient] = create_qdrant_client,
+    mock_runtime_factory: Callable[[Settings, AsyncQdrantClient], PlanRuntime] = build_mock_runtime,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         config = settings if settings is not None else Settings.from_env()
+        if config.plan_mode != "disabled" and config.workers != 1:
+            raise RuntimeError("Planning with in-memory accounting requires WORKERS=1.")
+        if config.plan_mode == "live":
+            raise RuntimeError(
+                "External regulatory inference requires confirmed processing permission."
+            )
         async with AsyncExitStack() as stack:
-            redis = redis_factory(config)
-            stack.push_async_callback(redis.aclose)
+            redis = redis_factory(config) if config.plan_mode == "disabled" else None
+            if redis is not None:
+                stack.push_async_callback(redis.aclose)
             qdrant = qdrant_factory(config)
             stack.push_async_callback(qdrant.close)
             infrastructure = Infrastructure(redis, qdrant)
             app.state.infrastructure = infrastructure
+            app.state.settings = config
+            runtime = None
+            if config.plan_mode == "mock":
+                runtime = mock_runtime_factory(config, qdrant)
+                await stack.enter_async_context(runtime.gateway)
+                try:
+                    async with asyncio.timeout(30):
+                        await runtime.warm_embeddings()
+                except (TimeoutError, RuntimeError, ValueError, OSError) as exc:
+                    log.error("embeddings_unavailable", exception_type=type(exc).__name__)
+            app.state.plan_runtime = runtime
             status = await infrastructure.readiness()
             log.info(
                 "startup_probe",
-                redis=status.redis,
+                mode=config.plan_mode,
+                redis=status.redis if redis is not None else None,
                 qdrant=status.qdrant,
                 knowledge_index=status.knowledge_index,
             )
@@ -79,6 +106,7 @@ def create_app(
             log.error("request_failed", request_id=request_id, exception_type=type(exc).__name__)
             response = error_response(500, "internal_error", "An internal error occurred.")
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Nubra-Mode"] = request.app.state.settings.plan_mode
         log.info(
             "request",
             request_id=request_id,
@@ -102,6 +130,15 @@ def create_app(
     ) -> JSONResponse:
         return error_response(422, "invalid_request", "The request failed validation.")
 
+    @app.exception_handler(GatewayError)
+    async def handle_gateway_error(_request: Request, exc: GatewayError) -> JSONResponse:
+        return JSONResponse(exc.as_api_error(), status_code=exc.status_code)
+
+    @app.exception_handler(ResponseHandlingException)
+    @app.exception_handler(UnexpectedResponse)
+    async def handle_qdrant_error(_request: Request, _exc: Exception) -> JSONResponse:
+        return error_response(503, "qdrant_unavailable", "Qdrant could not complete retrieval.")
+
     @app.get("/healthz")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -118,7 +155,61 @@ def create_app(
             return error_response(
                 503, "knowledge_index_unavailable", "The required knowledge index is unavailable."
             )
+        runtime: PlanRuntime | None = request.app.state.plan_runtime
+        if runtime is not None and not runtime.embeddings_ready:
+            return error_response(
+                503, "embeddings_unavailable", "Local embeddings are unavailable."
+            )
+        if runtime is not None and not runtime.gateway.accounting_available:
+            return error_response(503, "accounting_unavailable", "Model accounting is unavailable.")
         return JSONResponse({"status": "ready"})
+
+    @app.post("/v1/plan", response_model=PlanResponse)
+    async def plan(body: PlanRequest, request: Request) -> PlanResponse | JSONResponse:
+        runtime: PlanRuntime | None = request.app.state.plan_runtime
+        config: Settings = request.app.state.settings
+        if runtime is None:
+            return error_response(503, "planning_disabled", "Planning is disabled in this mode.")
+        if not runtime.embeddings_ready:
+            return error_response(
+                503, "embeddings_unavailable", "Local embeddings are unavailable."
+            )
+        started = monotonic()
+        cap = config.max_cost_per_request_usd
+        if body.max_cost_usd is not None:
+            cap = min(cap, body.max_cost_usd)
+        context = RequestContext(RequestBudget(cap), request_id=request.state.request_id)
+        deadline = started + config.request_deadline_s
+        timer = asyncio.timeout(config.request_deadline_s)
+        try:
+            async with timer, runtime.capacity:
+                final = await runtime.graph.ainvoke(
+                    {"scenario": body.scenario, "context": context, "deadline": deadline},
+                    config={"recursion_limit": 8},
+                )
+        except TimeoutError as exc:
+            if timer.expired():
+                raise GatewayError("deadline_exceeded") from exc
+            raise
+        finally:
+            for attempt in context.attempts:
+                log.info(
+                    "model_attempt",
+                    request_id=context.request_id,
+                    mode=config.plan_mode,
+                    stage=attempt.stage,
+                    model_id=attempt.model_id,
+                    attempt=attempt.attempt_number,
+                    outcome=attempt.outcome,
+                    input_tokens=attempt.input_tokens,
+                    output_tokens=attempt.output_tokens,
+                    confirmed_cost_usd=str(attempt.confirmed_cost),
+                    uncertain_cost_usd=str(attempt.uncertain_cost),
+                    latency_ms=attempt.latency_ms,
+                )
+        return assemble_response(
+            final["result"], context, latency_ms=round((monotonic() - started) * 1000, 3)
+        )
 
     return app
 

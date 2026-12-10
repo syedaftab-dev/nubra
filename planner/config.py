@@ -42,6 +42,7 @@ class Settings(BaseModel):
     )
     max_inflight: PositiveInt = Field(64, validation_alias="MAX_INFLIGHT")
     workers: PositiveInt = Field(2, validation_alias="WORKERS")
+    plan_mode: Literal["disabled", "mock", "live"] = Field("disabled", validation_alias="PLAN_MODE")
     redis_url: RedisDsn = Field(
         RedisDsn("redis://redis:6379/0"), validation_alias="REDIS_URL", repr=False
     )

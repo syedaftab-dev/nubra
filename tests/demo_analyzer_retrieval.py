@@ -23,7 +23,10 @@ from planner.retrieval import Retriever
 
 
 def mock_gateway(
-    handler: Callable[[httpx.Request], httpx.Response], *, context_window: int = 8192
+    handler: Callable[[httpx.Request], httpx.Response],
+    *,
+    context_window: int = 8192,
+    price: int = 0,
 ) -> ModelGateway:
     registry = ModelRegistry.model_validate(
         {
@@ -35,7 +38,7 @@ def mock_gateway(
                     "api_key_env": "MOCK_KEY",
                     "model": "deterministic-mock",
                     "context_window": context_window,
-                    "price_per_million_tokens": {"input": 0, "output": 0},
+                    "price_per_million_tokens": {"input": price, "output": price},
                     "limits": {"requests_per_minute": 100, "tokens_per_minute": 100000},
                 }
             ]
@@ -51,7 +54,7 @@ def mock_gateway(
     )
     return ModelGateway(
         resolve_registry(registry, {"MOCK_KEY": "synthetic"}),
-        InMemoryBudgetStore(Decimal(0)),
+        InMemoryBudgetStore(Decimal("1") if price else Decimal(0)),
         InMemoryRateLimiter(),
         pipeline=pipeline,
         transport=httpx.MockTransport(handler),
