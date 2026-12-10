@@ -22,7 +22,9 @@ from planner.pipeline import analyze_and_retrieve
 from planner.retrieval import Retriever
 
 
-def mock_gateway(handler: Callable[[httpx.Request], httpx.Response]) -> ModelGateway:
+def mock_gateway(
+    handler: Callable[[httpx.Request], httpx.Response], *, context_window: int = 8192
+) -> ModelGateway:
     registry = ModelRegistry.model_validate(
         {
             "models": [
@@ -32,7 +34,7 @@ def mock_gateway(handler: Callable[[httpx.Request], httpx.Response]) -> ModelGat
                     "base_url": "https://mock.invalid/v1",
                     "api_key_env": "MOCK_KEY",
                     "model": "deterministic-mock",
-                    "context_window": 8192,
+                    "context_window": context_window,
                     "price_per_million_tokens": {"input": 0, "output": 0},
                     "limits": {"requests_per_minute": 100, "tokens_per_minute": 100000},
                 }

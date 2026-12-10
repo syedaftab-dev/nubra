@@ -60,6 +60,23 @@ class Retriever:
         self.collection = collection
         self.candidates = candidates
 
+    async def at_page(self, document_id: str, page: int, *, limit: int = 64) -> list[Evidence]:
+        """Read a bounded set of chunks at an exact source anchor without embedding a query."""
+        filters = EvidenceFilter(
+            document_id=document_id,
+            page=page,
+            excluded_content_types=("footnote_history", "revision_marked"),
+            excluded_statuses=("non_operative",),
+        )
+        points, _ = await self.client.scroll(
+            self.collection,
+            scroll_filter=filters.to_qdrant(),
+            with_payload=True,
+            with_vectors=False,
+            limit=limit,
+        )
+        return [Evidence.model_validate(point.payload or {}) for point in points]
+
     async def search(
         self,
         query: str,
