@@ -438,6 +438,7 @@ class ModelGateway:
                         schema is not None
                         and not corrected
                         and not self._live
+                        and request.stage != "repair"
                         and error.code in {"invalid_json", "schema_validation"}
                     ):
                         corrected = True
@@ -453,7 +454,7 @@ class ModelGateway:
                             }
                         )
                         continue
-                    if not error.retryable or retries >= self._retries:
+                    if request.stage == "repair" or not error.retryable or retries >= self._retries:
                         break
                     delay = max(0.1 * (2**retries) + self._jitter(0, 0.1), error.retry_after or 0)
                     retries += 1

@@ -131,6 +131,14 @@ class RequestContext:
         self.request_id = request_id or uuid4().hex
         self._attempts: list[AttemptUsage] = []
         self._counter = 0
+        self._repair_claimed = False
+
+    def claim_repair(self) -> bool:
+        """Claim the one corrective pass allowed for this pipeline request."""
+        if self._repair_claimed:
+            return False
+        self._repair_claimed = True
+        return True
 
     def next_attempt(self) -> int:
         self._counter += 1

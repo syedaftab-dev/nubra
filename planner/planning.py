@@ -83,7 +83,11 @@ class UnverifiedPlanDraft(DraftModel):
 
 
 async def plan_scenario(
-    state: PipelineState, resolved: ResolvedContext, gateway: ModelGateway
+    state: PipelineState,
+    resolved: ResolvedContext,
+    gateway: ModelGateway,
+    *,
+    require_coverage: bool = True,
 ) -> UnverifiedPlanDraft:
     passages = [
         {
@@ -155,6 +159,6 @@ async def plan_scenario(
         for item in (*draft.plan, *draft.not_allowed, *draft.open_questions)
         for element_id in item.element_ids
     }
-    if covered != {element.id for element in state.analysis.elements}:
+    if require_coverage and covered != {element.id for element in state.analysis.elements}:
         raise GatewayError("schema_validation")
     return draft
