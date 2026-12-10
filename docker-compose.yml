@@ -15,6 +15,7 @@ services:
       PLAN_MODE: ${PLAN_MODE:-disabled}
       HF_HUB_OFFLINE: "1"
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      BUDGET_LEDGER_NAMESPACE: ${BUDGET_LEDGER_NAMESPACE:-runtime}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
       AS_OF_DATE: ${AS_OF_DATE:-}
     depends_on:

@@ -55,6 +55,16 @@ class ApiUsage(BaseModel):
     models: dict[Stage, str]
 
 
+class LedgerUsage(BaseModel):
+    budget_usd: float
+    confirmed_usd: float
+    reserved_usd: float
+    uncertain_usd: float
+    remaining_usd: float
+    known_input_tokens: int
+    known_output_tokens: int
+
+
 class PlanResponse(BaseModel):
     plan: tuple[ApiPlanItem, ...]
     not_allowed: tuple[ApiProhibition, ...]

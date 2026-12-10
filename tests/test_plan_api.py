@@ -29,7 +29,7 @@ def app_for(clients, provider, *, price=0, embedding_error=None):
         points=[models.ScoredPoint(id=1, version=0, score=1.0, payload=hit.model_dump())]
     )
 
-    def factory(config, client):
+    def factory(config, client, _budgets):
         embeddings = AsyncMock()
         embeddings.query.return_value = ([1.0], models.SparseVector(indices=[1], values=[1.0]))
         embeddings.query.side_effect = embedding_error
@@ -62,7 +62,6 @@ def normal_provider(request):
 
 def test_graph_compiles_once_and_returns_assignment_shape(clients):
     redis, _ = clients
-    redis.ping.side_effect = RedisConnectionError("offline")
     app, factory = app_for(clients, normal_provider)
     with TestClient(app) as client:
         assert client.get("/healthz").headers["X-Nubra-Mode"] == "mock"
@@ -80,7 +79,28 @@ def test_graph_compiles_once_and_returns_assignment_shape(clients):
             assert doc["usage"]["output_tokens"] == 540
             assert set(doc["usage"]["models"]) == {"analyzer", "planner", "verifier"}
     factory.assert_called_once()
-    redis.ping.assert_not_called()
+    assert redis.ping.await_count == 2
+
+
+def test_usage_and_readiness_fail_closed_when_redis_cannot_run_scripts(clients):
+    redis, _ = clients
+    app, _ = app_for(clients, normal_provider)
+    with TestClient(app) as client:
+        response = client.get("/v1/usage")
+        assert response.json() == {
+            "budget_usd": 5.0,
+            "confirmed_usd": 0.0,
+            "reserved_usd": 0.0,
+            "uncertain_usd": 0.0,
+            "remaining_usd": 5.0,
+            "known_input_tokens": 0,
+            "known_output_tokens": 0,
+        }
+        redis.eval.side_effect = RedisConnectionError("offline")
+        for path in ("/readyz", "/v1/usage"):
+            failure = client.get(path)
+            assert failure.status_code == 503
+            assert failure.json()["error"]["type"] == "accounting_unavailable"
 
 
 @pytest.mark.parametrize(

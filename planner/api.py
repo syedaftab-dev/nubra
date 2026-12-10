@@ -20,10 +20,11 @@ from starlette.responses import JSONResponse, Response
 
 from planner.config import Settings
 from planner.gateway import RequestContext
-from planner.gateway.accounting import RequestBudget
+from planner.gateway.accounting import BudgetStore, RequestBudget
 from planner.gateway.contracts import GatewayError
+from planner.gateway.redis_budget import RedisBudgetStore
 from planner.infrastructure import Infrastructure, create_qdrant_client, create_redis_client
-from planner.plan_api import PlanRequest, PlanResponse, assemble_response
+from planner.plan_api import LedgerUsage, PlanRequest, PlanResponse, assemble_response
 from planner.runtime import PlanRuntime, build_mock_runtime
 
 log = structlog.wrap_logger(
@@ -51,29 +52,34 @@ def create_app(
     *,
     redis_factory: Callable[[Settings], Redis] = create_redis_client,
     qdrant_factory: Callable[[Settings], AsyncQdrantClient] = create_qdrant_client,
-    mock_runtime_factory: Callable[[Settings, AsyncQdrantClient], PlanRuntime] = build_mock_runtime,
+    mock_runtime_factory: Callable[[Settings, AsyncQdrantClient, BudgetStore], PlanRuntime] = (
+        build_mock_runtime
+    ),
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         config = settings if settings is not None else Settings.from_env()
         if config.plan_mode != "disabled" and config.workers != 1:
-            raise RuntimeError("Planning with in-memory accounting requires WORKERS=1.")
+            raise RuntimeError("Planning with the worker-local rate limiter requires WORKERS=1.")
         if config.plan_mode == "live":
             raise RuntimeError(
                 "External regulatory inference requires confirmed processing permission."
             )
         async with AsyncExitStack() as stack:
-            redis = redis_factory(config) if config.plan_mode == "disabled" else None
-            if redis is not None:
-                stack.push_async_callback(redis.aclose)
+            redis = redis_factory(config)
+            stack.push_async_callback(redis.aclose)
+            budgets = RedisBudgetStore(
+                redis, config.total_budget_usd, namespace=config.budget_ledger_namespace
+            )
             qdrant = qdrant_factory(config)
             stack.push_async_callback(qdrant.close)
             infrastructure = Infrastructure(redis, qdrant)
             app.state.infrastructure = infrastructure
             app.state.settings = config
+            app.state.budget_store = budgets
             runtime = None
             if config.plan_mode == "mock":
-                runtime = mock_runtime_factory(config, qdrant)
+                runtime = mock_runtime_factory(config, qdrant, budgets)
                 await stack.enter_async_context(runtime.gateway)
                 try:
                     async with asyncio.timeout(30):
@@ -85,7 +91,7 @@ def create_app(
             log.info(
                 "startup_probe",
                 mode=config.plan_mode,
-                redis=status.redis if redis is not None else None,
+                redis=status.redis,
                 qdrant=status.qdrant,
                 knowledge_index=status.knowledge_index,
             )
@@ -156,6 +162,8 @@ def create_app(
                 503, "knowledge_index_unavailable", "The required knowledge index is unavailable."
             )
         runtime: PlanRuntime | None = request.app.state.plan_runtime
+        budgets: RedisBudgetStore = request.app.state.budget_store
+        await budgets.status()
         if runtime is not None and not runtime.embeddings_ready:
             return error_response(
                 503, "embeddings_unavailable", "Local embeddings are unavailable."
@@ -163,6 +171,20 @@ def create_app(
         if runtime is not None and not runtime.gateway.accounting_available:
             return error_response(503, "accounting_unavailable", "Model accounting is unavailable.")
         return JSONResponse({"status": "ready"})
+
+    @app.get("/v1/usage", response_model=LedgerUsage)
+    async def ledger_usage(request: Request) -> LedgerUsage:
+        budgets: RedisBudgetStore = request.app.state.budget_store
+        status = await budgets.status()
+        return LedgerUsage(
+            budget_usd=float(status.budget),
+            confirmed_usd=float(status.confirmed),
+            reserved_usd=float(status.reserved),
+            uncertain_usd=float(status.uncertain),
+            remaining_usd=float(status.remaining),
+            known_input_tokens=status.known_input_tokens,
+            known_output_tokens=status.known_output_tokens,
+        )
 
     @app.post("/v1/plan", response_model=PlanResponse)
     async def plan(body: PlanRequest, request: Request) -> PlanResponse | JSONResponse:

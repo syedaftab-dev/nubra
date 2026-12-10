@@ -11,7 +11,7 @@ from planner.amendments import AmendmentResolver
 from planner.config import ModelRegistry, Settings
 from planner.embeddings import LocalEmbeddings
 from planner.gateway import ModelGateway
-from planner.gateway.accounting import InMemoryBudgetStore, InMemoryRateLimiter
+from planner.gateway.accounting import BudgetStore, InMemoryRateLimiter
 from planner.gateway.routing import PipelineConfig, resolve_registry
 from planner.mock_models import DEMO_MODEL, mock_completion
 from planner.retrieval import Retriever
@@ -31,7 +31,9 @@ class PlanRuntime:
         self.embeddings_ready = True
 
 
-def build_mock_runtime(settings: Settings, qdrant: AsyncQdrantClient) -> PlanRuntime:
+def build_mock_runtime(
+    settings: Settings, qdrant: AsyncQdrantClient, budgets: BudgetStore
+) -> PlanRuntime:
     resolver = AmendmentResolver.load()
     retriever = Retriever(qdrant, LocalEmbeddings(Path("data/processed/models")))
     registry = ModelRegistry.model_validate(
@@ -60,7 +62,7 @@ def build_mock_runtime(settings: Settings, qdrant: AsyncQdrantClient) -> PlanRun
     )
     gateway = ModelGateway(
         resolve_registry(registry, {"MOCK_TOKEN": "local-mock-transport"}),
-        InMemoryBudgetStore(settings.total_budget_usd),
+        budgets,
         InMemoryRateLimiter(),
         pipeline=pipeline,
         transport=httpx.MockTransport(mock_completion),

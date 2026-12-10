@@ -21,6 +21,7 @@ from planner.gateway.accounting import (
     BudgetStore,
     RateAdmission,
     RateLimiter,
+    UsageBudgetStore,
     reserve_cost,
     token_cost,
 )
@@ -648,7 +649,18 @@ class ModelGateway:
         failed = False
         if reservation is not None:
             try:
-                await self.budgets.reconcile(reservation, confirmed=confirmed, uncertain=uncertain)
+                if isinstance(self.budgets, UsageBudgetStore):
+                    await self.budgets.reconcile_usage(
+                        reservation,
+                        confirmed=confirmed,
+                        uncertain=uncertain,
+                        input_tokens=attempt.input_tokens if attempt else None,
+                        output_tokens=attempt.output_tokens if attempt else None,
+                    )
+                else:
+                    await self.budgets.reconcile(
+                        reservation, confirmed=confirmed, uncertain=uncertain
+                    )
             except Exception:
                 failed = True
         try:

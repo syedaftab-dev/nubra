@@ -46,6 +46,9 @@ class Settings(BaseModel):
     redis_url: RedisDsn = Field(
         RedisDsn("redis://redis:6379/0"), validation_alias="REDIS_URL", repr=False
     )
+    budget_ledger_namespace: str = Field(
+        "runtime", pattern=r"^[A-Za-z0-9_:-]{1,80}$", validation_alias="BUDGET_LEDGER_NAMESPACE"
+    )
     qdrant_url: AnyHttpUrl = Field(
         AnyHttpUrl("http://qdrant:6333"), validation_alias="QDRANT_URL", repr=False
     )

@@ -30,6 +30,7 @@ def clients() -> tuple[AsyncMock, AsyncMock]:
     redis = AsyncMock(spec=Redis)
     # The redis-py command returns an awaitable without using async def.
     redis.ping = AsyncMock(return_value=True)
+    redis.eval = AsyncMock(return_value=[b"status", 0, 0, 0, 0, 0, 0])
     qdrant = AsyncMock(spec=AsyncQdrantClient)
     params = models.CollectionParams(
         vectors={

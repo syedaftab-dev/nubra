@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import ROUND_CEILING, Decimal
 from time import monotonic
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 from uuid import uuid4
 
 from planner.config import ModelLimits, TokenPrice
@@ -42,6 +42,7 @@ class RequestBudget:
     limit: Decimal
     id: str = field(default_factory=lambda: uuid4().hex)
     _spend: Spend = field(default_factory=Spend, init=False, repr=False)
+    _redis_reservations: set[str] = field(default_factory=set, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not self.limit.is_finite() or self.limit < 0:
@@ -53,6 +54,7 @@ class BudgetReservation:
     id: str
     request: RequestBudget
     amount: Decimal
+    expires_at_ms: int | None = None
 
 
 class BudgetStore(Protocol):
@@ -62,6 +64,19 @@ class BudgetStore(Protocol):
 
     async def reconcile(
         self, reservation: BudgetReservation, *, confirmed: Decimal, uncertain: Decimal
+    ) -> None: ...
+
+
+@runtime_checkable
+class UsageBudgetStore(BudgetStore, Protocol):
+    async def reconcile_usage(
+        self,
+        reservation: BudgetReservation,
+        *,
+        confirmed: Decimal,
+        uncertain: Decimal,
+        input_tokens: int | None,
+        output_tokens: int | None,
     ) -> None: ...
 
 
