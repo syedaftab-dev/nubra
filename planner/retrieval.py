@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel, Field, PositiveInt
 from qdrant_client import AsyncQdrantClient, models
 
 from planner.embeddings import Embedder, Mode
@@ -21,13 +21,26 @@ class EvidenceFilter(BaseModel):
     page: PositiveInt | None = None
     content_type: ContentType | None = None
     regulatory_status: RegulatoryStatus | None = None
+    excluded_content_types: tuple[ContentType, ...] = Field(default=())
+    excluded_statuses: tuple[RegulatoryStatus, ...] = Field(default=())
 
     def to_qdrant(self) -> models.Filter:
         return models.Filter(
             must=[
                 models.FieldCondition(key=name, match=models.MatchValue(value=value))
-                for name, value in self.model_dump(exclude_none=True).items()
+                for name, value in self.model_dump(
+                    exclude_none=True, exclude={"excluded_content_types", "excluded_statuses"}
+                ).items()
+            ],
+            must_not=[
+                models.FieldCondition(key=name, match=models.MatchAny(any=list(values)))
+                for name, values in (
+                    ("content_type", self.excluded_content_types),
+                    ("regulatory_status", self.excluded_statuses),
+                )
+                if values
             ]
+            or None,
         )
 
 
