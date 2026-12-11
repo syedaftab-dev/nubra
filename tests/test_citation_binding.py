@@ -29,9 +29,7 @@ def item_with(*citations: DraftCitation) -> PlanItem:
 def test_long_matching_quote_is_trimmed_only_after_full_binding():
     quote = " ".join(f"word{index}" for index in range(45))
     supplied = supplied_texts(live=quote)
-    # The planner schema independently caps draft quotes at 40 words. Exercise
-    # the binder's defensive handling of an already constructed longer draft.
-    citation = DraftCitation.model_construct(evidence_id="live", quote=quote)
+    citation = DraftCitation(evidence_id="live", quote=quote)
     result = bind_citation(citation, supplied, current_rule=True)
     assert isinstance(result, Citation)
     assert result.quote == " ".join(quote.split()[:40])
@@ -119,7 +117,7 @@ def test_trimming_cannot_hide_a_disputed_span_after_word_forty():
     hit = chunk("live", "old", 1, trusted_text="49[***]" + quote)
     supplied = {"live": review.annotate(hit, as_of=AS_OF)}
     assert supplied["live"].quote_scopes
-    citation = DraftCitation.model_construct(evidence_id="live", quote=quote)
+    citation = DraftCitation(evidence_id="live", quote=quote)
     assert bind_citation(citation, supplied, current_rule=True) == "inactive_evidence"
 
 

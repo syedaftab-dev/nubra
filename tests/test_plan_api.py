@@ -87,6 +87,41 @@ def test_graph_compiles_once_and_returns_assignment_shape(clients):
     assert redis.ping.await_count == 2
 
 
+def test_long_planner_quote_reaches_binding_and_returns_forty_words(clients):
+    quote = " ".join(f"word{index}" for index in range(45))
+    expected = " ".join(quote.split()[:40])
+    stages = []
+
+    def provider(request):
+        data = payload(request)
+        if "evidence" not in data:
+            stages.append("analyzer")
+            return normal_provider(request)
+        if "analysis" in data:
+            stages.append("planner")
+            return mock_reply(
+                {"plan": [step(quote=quote)], "not_allowed": [], "open_questions": []}
+            )
+        stages.append("verifier")
+        assert len(data["claims"]) == 1
+        assert data["claims"][0]["citations"] == [{"evidence_id": "live", "quote": expected}]
+        return response(data)
+
+    app, _ = app_for(clients, provider)
+    _, qdrant = clients
+    hit = chunk("live", "old", 2, trusted_text=quote)
+    qdrant.query_points.return_value.points = [
+        models.ScoredPoint(id=1, version=0, score=1.0, payload=hit.model_dump())
+    ]
+    with TestClient(app) as client:
+        result = client.post("/v1/plan", json={"scenario": "Check API access."})
+    assert result.status_code == 200, result.text
+    assert result.json()["plan"][0]["citations"] == [
+        {"document": "old.pdf", "page": 2, "quote": expected}
+    ]
+    assert stages == ["analyzer", "planner", "verifier"]
+
+
 def test_usage_and_readiness_fail_closed_when_redis_cannot_run_scripts(clients):
     redis, _ = clients
     app, _ = app_for(clients, normal_provider)

@@ -48,8 +48,8 @@ class DraftCitation(DraftModel):
     @field_validator("quote")
     @classmethod
     def validate_length(cls, quote: str) -> str:
-        if not 6 <= len(quote.split()) <= 40:
-            raise ValueError("A draft quotation must contain 6 to 40 words")
+        if len(quote.split()) < 6:
+            raise ValueError("A draft quotation must contain at least 6 words")
         return quote
 
 
