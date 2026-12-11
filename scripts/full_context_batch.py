@@ -22,13 +22,22 @@ def progress_report(cases, rows, elapsed, cache):
         wire = json.loads(path.read_text(encoding="utf-8"))
         if wire.get("case_id") not in {case.id for case in cases}:
             continue
-        body = json.loads(wire["body"])
+        try:
+            parsed = json.loads(wire["body"])
+        except (ValueError, TypeError):
+            parsed = None
+        body = parsed if isinstance(parsed, dict) else {}
+        errors = parsed if isinstance(parsed, list) else [body]
+        provider_errors = [
+            entry.get("error") for entry in errors if isinstance(entry, dict) and entry.get("error")
+        ]
         usage.append(
             {
                 "id": wire["case_id"],
                 "model": body.get("model"),
                 "status": wire["status"],
                 "usage": body.get("usage"),
+                "provider_errors": provider_errors,
                 "artifact": str(path),
             }
         )
@@ -38,6 +47,11 @@ def progress_report(cases, rows, elapsed, cache):
         "total": len(cases),
         "completed_ids": sorted(ids),
         "unfinished_ids": [case.id for case in cases if case.id not in ids],
+        "unfinished_questions": [
+            {"id": case.id, "scenario": getattr(case, "scenario", None)}
+            for case in cases
+            if case.id not in ids
+        ],
         "attempted": len(rows),
         "failed": [{"id": row["id"], "error": row["error"]} for row in rows if "error" in row],
         "metrics_on_completed_cases_only": aggregate(complete) if complete else None,

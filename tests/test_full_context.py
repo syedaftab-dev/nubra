@@ -173,3 +173,31 @@ def test_failed_first_case_is_reported_as_zero_of_twenty_two(tmp_path):
     assert report["status"] == "partial" and report["completed"] == 0
     assert report["unfinished_ids"] == [case.id for case in cases]
     assert report["metrics_on_completed_cases_only"] is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '[{"error":{"code":503,"message":"High demand","status":"UNAVAILABLE"}}]',
+        "<html>Service unavailable</html>",
+    ],
+)
+def test_partial_report_preserves_non_object_provider_failures(tmp_path, body):
+    import json
+
+    from scripts.full_context_batch import progress_report
+
+    (tmp_path / "failure.wire.json").write_text(
+        json.dumps({"case_id": "S01", "status": 503, "body": body}), encoding="utf-8"
+    )
+    report = progress_report(
+        [SimpleNamespace(id="S01", scenario="Synthetic")],
+        [{"id": "S01", "error": "provider_error"}],
+        1,
+        tmp_path,
+    )
+    assert report["completed"] == 0
+    assert report["provider_usage"][0]["status"] == 503
+    assert report["provider_usage"][0]["usage"] is None
+    if body.startswith("["):
+        assert report["provider_usage"][0]["provider_errors"][0]["code"] == 503
