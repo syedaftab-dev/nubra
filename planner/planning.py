@@ -352,16 +352,15 @@ async def plan_scenario(
 FULL_CONTEXT_PROMPT = """
 Work in two steps inside your head: first collect every passage that bears on
 the scenario across ALL documents, including later circulars and amendments.
-Then write one item per separate requirement. Even a narrow question needs
-every condition that comes with the answer. Check what is required, by whom,
-exact numbers, thresholds, time periods, how it must be done or held, to whom
-it is owed, what must be rejected, records, retention periods, exceptions,
-and the limits of each exception. If forbidden, state the lawful alternative.
+Write one item per obligation and keep all its conditions together in that item
+(amount, form, how held, in whose favour, time limit). Add not_allowed only when
+the scenario asks about or proposes something forbidden. Add open_questions only
+when the passages cannot answer something the scenario actually asks. When an
+exception applies, state what is still required and for how long.
 Where documents differ use supplied applicability annotations, not recency alone;
 name the controlling document and effective date only where evidence establishes it.
-If the text gives no precise answer, say so and whom to ask.
-Each item must state one independently verifiable proposition. Every proposition must be
-supported by its own quotation. Cite 1-2 short passage IDs, e.g. E1, with exact 6-30 word
+Support every condition with exact quotations. Cite 1-2 short passage IDs,
+e.g. E1, with exact 6-30 word
 quotations. Return exactly this JSON shape, using element_ids ["e1"] in the generic example:
 {"plan":[{"element_ids":["e1"],"step":"...","why":"...","citations":[{"evidence_id":"E1","quote":"..."}]}],
 "not_allowed":[{"element_ids":["e1"],"what":"...","alternative":"...","citations":[{"evidence_id":"E1","quote":"..."}]}],

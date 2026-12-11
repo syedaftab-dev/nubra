@@ -295,7 +295,9 @@ def test_configured_strong_planner_has_32768_high_reasoning():
     model = next(model for model in models.models if model.id == "gemini-planner")
     pipeline = load_pipeline(Path("config/pipeline-full-context.yaml"), models)
     assert model.output_limit == pipeline.route("planner").max_output_tokens == 32768
-    assert pipeline.route("verifier").max_output_tokens == 600
+    by_id = {entry.id: entry for entry in models.models}
+    assert by_id[pipeline.route("verifier").model].model == "gemini-3.5-flash-lite"
+    assert by_id[pipeline.route("judge").model].model == "openai/gpt-oss-120b"
     assert model.extra_body["reasoning_effort"] == "high"
     assert not model.price_per_million_tokens.input and not model.price_per_million_tokens.output
 

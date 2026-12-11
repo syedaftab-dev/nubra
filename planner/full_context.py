@@ -83,6 +83,27 @@ def bind_aliases(draft, resolved, aliases):
     return draft.model_copy(update=updates)
 
 
+def _gemini_output_schema(schema):
+    """Keep the wire grammar small while local validation uses the full schema."""
+    root = schema.model_json_schema()
+
+    def simplify(node):
+        if "$ref" in node:
+            return simplify(root["$defs"][node["$ref"].rsplit("/", 1)[-1]])
+        result = {key: node[key] for key in ("type", "required", "enum") if key in node}
+        if "properties" in node:
+            result["properties"] = {
+                name: simplify(value) for name, value in node["properties"].items()
+            }
+        if "items" in node:
+            result["items"] = simplify(node["items"])
+        if "anyOf" in node:
+            result["anyOf"] = [simplify(value) for value in node["anyOf"]]
+        return result
+
+    return simplify(root)
+
+
 class FullContextGateway(ModelGateway):
     def __init__(self, *args, cache: Path, spacing_redis=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -91,6 +112,7 @@ class FullContextGateway(ModelGateway):
         cache.mkdir(parents=True, exist_ok=True)
         self._client.event_hooks["response"].append(self._save_wire_response)
         self.current_case = None
+        self.temporary_http_retries = 0
         self._replayed: set[tuple[str, str]] = set()
 
     async def _save_wire_response(self, response):
@@ -144,33 +166,59 @@ class FullContextGateway(ModelGateway):
         except FileExistsError:
             # A previous process may have dispatched. Never repeat an ambiguous call.
             raise GatewayError("invalid_request") from None
-        if request.stage == "planner":
-            redis = self.spacing_redis
-            if redis is None:
-                raise GatewayError("accounting_unavailable")
-            script = """
-            local t=redis.call('TIME')
-            local now=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000)
-            local previous=tonumber(redis.call('GET',KEYS[1]) or '0')
-            if now-previous < 65000 then return 65000-(now-previous) end
-            redis.call('SET',KEYS[1],now)
-            return 0
-            """
-            while wait := await redis.eval(script, 1, "nubra:full-context:planner-spacing"):
-                self._remaining(request.deadline)
-                await asyncio.sleep(min(wait / 1000, 30))
         before = len(request.context.attempts)
-        result, response = await super().generate_json_with_response(
-            request.model_copy(
-                update={
-                    "single_attempt": request.single_attempt
-                    or request.stage not in {"verifier", "judge"}
+        for retry in range(self.temporary_http_retries + 1):
+            if request.stage == "planner":
+                redis = self.spacing_redis
+                if redis is None:
+                    raise GatewayError("accounting_unavailable")
+                script = """
+                local t=redis.call('TIME')
+                local now=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000)
+                local previous=tonumber(redis.call('GET',KEYS[1]) or '0')
+                if now-previous < 65000 then return 65000-(now-previous) end
+                redis.call('SET',KEYS[1],now)
+                return 0
+                """
+                while wait := await redis.eval(script, 1, "nubra:full-context:planner-spacing"):
+                    self._remaining(request.deadline)
+                    await asyncio.sleep(min(wait / 1000, 30))
+            try:
+                result, response = await super().generate_json_with_response(
+                    request.model_copy(
+                        update={
+                            "single_attempt": request.single_attempt
+                            or request.stage not in {"verifier", "judge"}
+                        }
+                    ),
+                    schema,
+                    optimization=True,
+                    fallback=(),
+                )
+                break
+            except GatewayError as error:
+                temporary = error.provider_status in {
+                    408,
+                    500,
+                    502,
+                    503,
+                    504,
                 }
-            ),
-            schema,
-            optimization=True,
-            fallback=(),
-        )
+                if not self.temporary_http_retries:
+                    raise
+                delay = max(65, error.retry_after or 0)
+                if (
+                    not temporary
+                    or retry == self.temporary_http_retries
+                    or self._remaining(request.deadline) <= delay
+                ):
+                    if temporary or error.provider_status == 429:
+                        marker.unlink()
+                    raise
+                log.warning(
+                    "Retrying %s after HTTP %s in %gs", request.stage, error.provider_status, delay
+                )
+                await asyncio.sleep(delay)
         content = {
             "stage": request.stage,
             "model": request.model_id,
@@ -219,6 +267,20 @@ class FullContextGateway(ModelGateway):
     async def generate_json_with_response(self, request, schema, **kwargs):
         if request.stage == "repair":
             raise GatewayError("invalid_request")
+        if request.stage == "verifier" and request.response_format is None:
+            model = self.registry.models[request.model_id]
+            if model.base_url.startswith("https://generativelanguage.googleapis.com/"):
+                request = request.model_copy(
+                    update={
+                        "response_format": {
+                            "type": "json_schema",
+                            "json_schema": {
+                                "name": "verification_batch",
+                                "schema": _gemini_output_schema(schema),
+                            },
+                        }
+                    }
+                )
         if request.stage != "verifier" or self._fits(request, schema):
             if not self._fits(request, schema):
                 raise GatewayError("rate_limited")

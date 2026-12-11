@@ -8,8 +8,8 @@ stages:
     max_output_tokens: 32768
     fallback: []
   verifier:
-    model: groq-verifier
-    max_output_tokens: 600
+    model: gemini-wiring
+    max_output_tokens: 4096
     fallback: []
   judge:
     model: groq-judge

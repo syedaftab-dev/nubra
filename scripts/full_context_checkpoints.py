@@ -1,4 +1,4 @@
-"""Run a small ordered live-model checkpoint set and persist each finished case."""
+"""Run the revised Flash-Lite evaluation with checkpoints and saved results."""
 
 import asyncio
 import json
@@ -8,7 +8,7 @@ from time import monotonic
 import yaml
 
 from planner.config import Settings
-from planner.evaluation import evaluate_case, load_cases
+from planner.evaluation import aggregate, evaluate_case, load_cases
 from planner.gateway.redis_budget import RedisBudgetStore
 from planner.gateway.redis_rate import RedisRateLimiter
 from planner.infrastructure import create_qdrant_client, create_redis_client
@@ -17,8 +17,8 @@ from scripts.full_context_demo import save
 
 
 async def run() -> None:
-    case_ids = ("S05", "S19", "S22")
-    folder = Path("data/processed/full-context/run-flash-lite-checkpoints")
+    checkpoints = ("S05", "S19")
+    folder = Path("data/processed/full-context/run-flash-lite-obligations")
     folder.mkdir(parents=True, exist_ok=True)
     selection_path = folder / "selected.yaml"
     selection_path.write_text(
@@ -27,7 +27,7 @@ async def run() -> None:
                 "stages": {
                     "analyzer": "groq-verifier",
                     "planner": "gemini-wiring",
-                    "verifier": "groq-verifier",
+                    "verifier": "gemini-wiring",
                     "judge": "groq-judge",
                 }
             },
@@ -36,6 +36,7 @@ async def run() -> None:
         encoding="utf-8",
     )
     cases = {case.id: case for case in load_cases(Path("eval/scenarios.jsonl"))}
+    case_ids = (*checkpoints, *(cid for cid in sorted(cases) if cid not in checkpoints))
     settings = Settings.from_env().model_copy(
         update={
             "planner_mode": "full_context",
@@ -60,6 +61,7 @@ async def run() -> None:
         runtime = build_live_runtime(
             settings, qdrant, budgets, RedisRateLimiter(redis, namespace="full-context-flashlite")
         )
+        runtime.gateway.temporary_http_retries = 2
         for case_id in case_ids:
             result_path = folder / f"{case_id}-result.json"
             failures_path = folder / f"{case_id}-previous-failures.json"
@@ -122,15 +124,30 @@ async def run() -> None:
                 or not row.get("schema_valid")
                 or not {"planner", "verifier", "judge"} <= stages
             ):
-                save(folder / "checkpoint-summary.json", {"rows": rows, "stopped_at": case_id})
+                save_summary(folder, case_ids, rows[:-1], stopped_at=case_id)
                 print(f"STOP: {case_id} did not reach planner, verifier, and judge successfully.")
                 return
-            save(folder / "checkpoint-summary.json", {"rows": rows, "stopped_at": None})
+            save_summary(folder, case_ids, rows)
     finally:
         if runtime:
             await runtime.gateway.aclose()
         await qdrant.close()
         await redis.aclose()
+
+
+def save_summary(folder, case_ids, rows, stopped_at=None):
+    completed = {row["id"] for row in rows}
+    save(
+        folder / "checkpoint-summary.json",
+        {
+            "status": "COMPLETE" if len(completed) == len(case_ids) else "PARTIAL",
+            "completed_count": len(completed),
+            "unfinished_ids": sorted(set(case_ids) - completed),
+            "stopped_at": stopped_at,
+            "metrics": aggregate(rows) if rows else None,
+            "rows": rows,
+        },
+    )
 
 
 if __name__ == "__main__":
