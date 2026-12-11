@@ -92,3 +92,31 @@ async def test_gap_budget_keeps_whole_trusted_text_and_counts_a_passage_once():
     assert set(supplied) == {"initial", "found"}
     assert [gap.evidence_ids for gap in gaps] == [("found",), ("found",)]
     assert supplied["found"].evidence.trusted_text == found.trusted_text
+
+
+@pytest.mark.asyncio
+async def test_full_context_gap_probe_caps_evidence_to_one_passage_for_provider_tpm():
+    raw = chunk("initial", "old", 1)
+    found = chunk("found", "old", 2)
+    initial = replace(state(raw), full_context=True)
+    review = resolver()
+    retriever = SimpleNamespace(search=AsyncMock(return_value=[found, chunk("extra", "old", 3)]))
+    resolved = await review.resolve(initial, retriever, as_of=AS_OF)
+    draft = UnverifiedPlanDraft.model_validate(
+        {
+            "plan": [],
+            "not_allowed": [],
+            "open_questions": [
+                {
+                    "question": "Mock gap?",
+                    "why_unclear": "Need one synthetic passage.",
+                    "element_ids": ["e1"],
+                }
+            ],
+        }
+    )
+    checked = validate_citations(draft, {raw.chunk_id: resolved.chunks[0]}, ("e1",))
+    gaps, supplied = await probe_gaps(initial, resolved, draft, checked, review, retriever)
+    assert gaps[0].evidence_ids == ("found",)
+    assert "found" in supplied and "extra" not in supplied
+    assert retriever.search.await_args.kwargs["limit"] == 1

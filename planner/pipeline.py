@@ -31,6 +31,7 @@ class PipelineState:
     optimization: bool = False
     evidence_token_limit: int | None = None
     full_context: bool = False
+    full_context_dropped: list[dict[str, object]] = field(default_factory=list, compare=False)
 
 
 async def count_evidence_tokens(retriever: Retriever, hits: Iterable[Evidence]) -> int:

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -11,8 +12,16 @@ from planner.amendments import ResolvedContext
 from planner.analyzer import ScenarioAnalysis
 from planner.full_context import FullContextGateway, bind_aliases, full_context_state
 from planner.gateway import Message
+from planner.gateway.adapters import OpenAIAdapter
 from planner.gateway.contracts import GatewayError
-from planner.planning import UnverifiedPlanDraft
+from planner.planning import (
+    FULL_CONTEXT_PROMPT,
+    FullContextPlannerEnvelope,
+    UnverifiedPlanDraft,
+    _validate_full_context_items,
+    plan_scenario,
+)
+from planner.verification import VerificationBatch
 
 
 def test_short_ids_accept_only_the_trusted_page_suffix():
@@ -22,6 +31,94 @@ def test_short_ids_accept_only_the_trusted_page_suffix():
     for name, expected in (("E1", "hash"), ("E1 p2", "hash"), ("E1 p99", "E1 p99")):
         result = bind_aliases(draft(step(key=name)), resolved, {"hash": "E1"})
         assert result.plan[0].citations[0].evidence_id == expected
+
+
+def test_full_context_item_validation_drops_wrong_shapes_individually():
+    original = state()
+    item = step()
+    envelope = FullContextPlannerEnvelope.model_validate(
+        {
+            "plan": [
+                item,
+                {"claim": "wrong field name"},
+                {"fact": "wrong field name"},
+                {"text": "wrong field name"},
+                {"element_id": "e1", "step": "wrong singular field"},
+                {"element_ids": ["e1"], "step": "x", "why": "y", "quotes": []},
+            ],
+            "not_allowed": [
+                {
+                    "element_ids": ["e1"],
+                    "what": "No",
+                    "compliant_alternative": "wrong field name",
+                    "citations": [],
+                }
+            ],
+            "open_questions": [],
+        }
+    )
+    result = _validate_full_context_items(envelope, original)
+    assert len(result.plan) == 1
+    assert len(original.full_context_dropped) == 6
+    assert all(entry["reason"] for entry in original.full_context_dropped)
+
+
+def test_full_context_prompt_names_only_the_project_schema():
+    assert '"element_ids":["e1"]' in FULL_CONTEXT_PROMPT
+    assert '"evidence_id":"E1"' in FULL_CONTEXT_PROMPT
+    assert "at most 16 items" in FULL_CONTEXT_PROMPT
+    assert "claim" not in FULL_CONTEXT_PROMPT.lower()
+    assert "fact" not in FULL_CONTEXT_PROMPT.lower()
+
+
+def test_full_context_fenced_json_is_stripped_before_validation():
+    from planner.gateway.service import validate_json
+
+    value = validate_json(
+        '```json\n{"plan":[],"not_allowed":[],"open_questions":[]}\n```',
+        FullContextPlannerEnvelope,
+    )
+    assert value.plan == ()
+
+
+@pytest.mark.asyncio
+async def test_full_context_planner_sends_native_json_schema():
+    hit = chunk("full-hit", "old", 2)
+    original = replace(state(hit), full_context=True)
+    resolved = ResolvedContext(
+        AS_OF, (resolver().annotate(hit, as_of=AS_OF),), {"e1": (hit.chunk_id,)}, ()
+    )
+    base = mock_gateway(lambda request: mock_reply({}))
+    base_request_for = base.request_for
+    envelope = FullContextPlannerEnvelope.model_validate(
+        {"plan": [step(key="E1")], "not_allowed": [], "open_questions": []}
+    )
+    captured = {}
+
+    def request_for(stage, messages, context, *, deadline):
+        return base_request_for(stage, messages, context, deadline=deadline)
+
+    async def generate_json(request, schema, **kwargs):
+        captured["request"] = request
+        captured["schema"] = schema
+        return envelope
+
+    base.generate_json = generate_json
+    base.request_for = request_for
+    result = await plan_scenario(original, resolved, base)
+    assert result.plan
+    request = captured["request"]
+    assert request.single_attempt
+    assert request.response_format["type"] == "json_schema"
+    assert request.response_format["json_schema"]["schema"]["required"] == [
+        "plan",
+        "not_allowed",
+        "open_questions",
+    ]
+    prepared = OpenAIAdapter().build(
+        base.registry.models[request.model_id], request, request.max_output_tokens
+    )
+    assert prepared.body["response_format"] == request.response_format
 
 
 @pytest.mark.asyncio
@@ -74,6 +171,8 @@ async def test_durable_cache_does_not_repeat_finished_provider_calls(tmp_path):
         cache=tmp_path,
     ) as gateway:
         first, _ = await gateway.generate_json_with_response(request, ScenarioAnalysis)
+    assert len(request.context.attempts) == 1
+    resumed_context = state().context
     async with FullContextGateway(
         base.registry,
         base.budgets,
@@ -82,8 +181,10 @@ async def test_durable_cache_does_not_repeat_finished_provider_calls(tmp_path):
         transport=httpx.MockTransport(provider),
         cache=tmp_path,
     ) as gateway:
-        second, _ = await gateway.generate_json_with_response(request, ScenarioAnalysis)
-    assert first == second and len(calls) == 1
+        resumed_request = request.model_copy(update={"context": resumed_context})
+        resumed, _ = await gateway.generate_json_with_response(resumed_request, ScenarioAnalysis)
+    assert resumed == first and len(calls) == 1
+    assert len(resumed_context.attempts) == 1
     assert len([p for p in tmp_path.glob("*.json") if not p.name.endswith(".wire.json")]) == 1
     await base.aclose()
 
@@ -115,6 +216,39 @@ async def test_single_attempt_blocks_json_reasks_and_repeat_after_failure(tmp_pa
             with pytest.raises(GatewayError):
                 await gateway.generate_json_with_response(request, ScenarioAnalysis)
     assert len(calls) == 1
+    await base.aclose()
+
+
+@pytest.mark.asyncio
+async def test_full_context_verifier_gets_one_json_correction_attempt(tmp_path):
+    calls = []
+
+    def provider(request):
+        calls.append(request)
+        return mock_reply(
+            {"claims": [], "gaps": []} if len(calls) == 2 else {"claims": "malformed"}
+        )
+
+    base = mock_gateway(provider)
+    context = state().context
+    request = base.request_for(
+        "verifier",
+        (Message(role="user", content='{"claims":[],"gaps":[]}'),),
+        context,
+        deadline=state().deadline,
+    )
+    async with FullContextGateway(
+        base.registry,
+        base.budgets,
+        base.limiter,
+        pipeline=base.pipeline,
+        transport=httpx.MockTransport(provider),
+        cache=tmp_path,
+    ) as gateway:
+        result = await gateway.generate_json_with_response(request, VerificationBatch)
+    assert result[0].claims == () and result[0].gaps == ()
+    assert len(calls) == 2
+    assert "valid JSON" in calls[1].content.decode()
     await base.aclose()
 
 
@@ -161,6 +295,7 @@ def test_configured_strong_planner_has_32768_high_reasoning():
     model = next(model for model in models.models if model.id == "gemini-planner")
     pipeline = load_pipeline(Path("config/pipeline-full-context.yaml"), models)
     assert model.output_limit == pipeline.route("planner").max_output_tokens == 32768
+    assert pipeline.route("verifier").max_output_tokens == 600
     assert model.extra_body["reasoning_effort"] == "high"
     assert not model.price_per_million_tokens.input and not model.price_per_million_tokens.output
 

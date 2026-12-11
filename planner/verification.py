@@ -125,7 +125,10 @@ async def probe_gaps(
                 remaining_tokens = max(0, state.evidence_token_limit - used)
             for gap, query in requests:
                 if query not in cache:
-                    hits = await retriever.search(query, mode="hybrid", limit=3, filters=filters)
+                    limit = 1 if state.full_context else 3
+                    hits = await retriever.search(
+                        query, mode="hybrid", limit=limit, filters=filters
+                    )
                     ids: list[str] = []
                     for hit in hits:
                         item = resolver.annotate(hit, as_of=resolved.as_of)
@@ -138,7 +141,7 @@ async def probe_gaps(
                             remaining_tokens -= tokens
                         supplied.setdefault(hit.chunk_id, item)
                         ids.append(hit.chunk_id)
-                        if len(ids) == 3:
+                        if len(ids) == limit:
                             break
                     cache[query] = tuple(ids)
                 gaps.append(

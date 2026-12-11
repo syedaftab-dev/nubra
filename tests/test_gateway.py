@@ -96,6 +96,25 @@ async def test_operator_approved_model_accepts_configured_endpoint_with_bounded_
         assert result.value == 42 and len(calls) == 2
 
 
+@pytest.mark.asyncio
+async def test_configured_connect_timeout_is_used_for_provider_dispatch():
+    observed = []
+
+    def reply(wire):
+        observed.append(wire.extensions["timeout"]["connect"])
+        return success()
+
+    async with ModelGateway(
+        registry(model()),
+        InMemoryBudgetStore(Decimal(1)),
+        InMemoryRateLimiter(),
+        transport=httpx.MockTransport(reply),
+        connect_timeout_s=15,
+    ) as client:
+        await client.generate_json(request(deadline=monotonic() + 30), SmokeResult)
+    assert observed == [15]
+
+
 def test_runtime_requires_explicit_processing_and_billing_approval(monkeypatch):
     from planner.config import Settings
     from planner.runtime import approved_live_registry

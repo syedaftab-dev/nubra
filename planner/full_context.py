@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import re
 from hashlib import sha256
 from pathlib import Path
@@ -9,9 +10,11 @@ from pathlib import Path
 from planner.amendments import INACTIVE_STATUSES
 from planner.analyzer import ScenarioAnalysis
 from planner.gateway import Message, ModelGateway
-from planner.gateway.contracts import GatewayError, LLMResponse
+from planner.gateway.contracts import AttemptUsage, GatewayError, LLMResponse
 from planner.knowledge import Evidence
 from planner.pipeline import EvidenceContext, PipelineState
+
+log = logging.getLogger(__name__)
 
 
 async def full_context_state(state, gateway, retriever, resolver, as_of):
@@ -88,6 +91,7 @@ class FullContextGateway(ModelGateway):
         cache.mkdir(parents=True, exist_ok=True)
         self._client.event_hooks["response"].append(self._save_wire_response)
         self.current_case = None
+        self._replayed: set[tuple[str, str]] = set()
 
     async def _save_wire_response(self, response):
         await response.aread()
@@ -110,6 +114,7 @@ class FullContextGateway(ModelGateway):
                     request.model_id,
                     self.registry.models[request.model_id].config.model_dump(mode="json"),
                     [m.model_dump() for m in request.messages],
+                    request.response_format,
                     schema.model_json_schema(),
                     request.max_output_tokens,
                 ],
@@ -119,6 +124,16 @@ class FullContextGateway(ModelGateway):
         path = self.cache_path / f"{fingerprint}.json"
         if path.exists():
             saved = json.loads(path.read_text(encoding="utf-8"))
+            replay_key = (request.context.request_id, fingerprint)
+            if replay_key not in self._replayed:
+                for stored in saved.get("attempts", []):
+                    attempt = AttemptUsage.model_validate(stored)
+                    request.context.record(
+                        attempt.model_copy(
+                            update={"attempt_number": request.context.next_attempt()}
+                        )
+                    )
+                self._replayed.add(replay_key)
             return schema.model_validate(saved["result"]), LLMResponse.model_validate(
                 saved["response"]
             )
@@ -146,7 +161,12 @@ class FullContextGateway(ModelGateway):
                 await asyncio.sleep(min(wait / 1000, 30))
         before = len(request.context.attempts)
         result, response = await super().generate_json_with_response(
-            request.model_copy(update={"single_attempt": True}),
+            request.model_copy(
+                update={
+                    "single_attempt": request.single_attempt
+                    or request.stage not in {"verifier", "judge"}
+                }
+            ),
             schema,
             optimization=True,
             fallback=(),
@@ -174,10 +194,27 @@ class FullContextGateway(ModelGateway):
             request.model_copy(update={"messages": (schema_message, *request.messages)}),
             request.model_id,
         )
-        return (
-            prepared.input_tokens + prepared.output_tokens
-            <= prepared.model.limits.tokens_per_minute
-        )
+        reservation = prepared.input_tokens + prepared.output_tokens
+        fits = reservation <= prepared.model.limits.tokens_per_minute
+        if not fits:
+            try:
+                payload = json.loads(request.messages[-1].content)
+                field_sizes = {
+                    key: len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+                    for key, value in payload.items()
+                }
+            except (AttributeError, ValueError, TypeError):
+                field_sizes = {}
+            log.warning(
+                "Full-context %s request estimate %d exceeds configured provider TPM %d; "
+                "message byte counts=%s; data-field byte counts=%s",
+                request.stage,
+                reservation,
+                prepared.model.limits.tokens_per_minute,
+                [len(message.content.encode()) for message in request.messages],
+                field_sizes,
+            )
+        return fits
 
     async def generate_json_with_response(self, request, schema, **kwargs):
         if request.stage == "repair":

@@ -70,6 +70,8 @@ class OpenAIAdapter:
             "Authorization": f"Bearer {model.credential.get_secret_value()}",
         }
         body = _body(model, request, output_cap)
+        if request.response_format is not None:
+            body["response_format"] = request.response_format
         messages = [message.model_dump() for message in request.messages]
         if model.config.capabilities.supports_system_role is False and any(
             message["role"] == "system" for message in messages

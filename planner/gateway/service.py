@@ -164,11 +164,16 @@ class ModelGateway:
         live_smoke_scope: Callable[[LLMRequest], bool] | None = None,
         retries_per_model: int = 1,
         attempt_timeout_s: float = 20.0,
+        connect_timeout_s: float = 5.0,
         clock: Callable[[], float] = monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Callable[[float, float], float] = uniform,
     ) -> None:
-        if not 0 <= retries_per_model <= 3 or not 0 < attempt_timeout_s <= 1200:
+        if (
+            not 0 <= retries_per_model <= 3
+            or not 0 < attempt_timeout_s <= 1200
+            or not 0 < connect_timeout_s <= 60
+        ):
             raise ValueError("invalid attempt bounds")
         if transport is not None and not isinstance(transport, httpx.MockTransport):
             raise ValueError("injected transport must be a MockTransport")
@@ -183,6 +188,7 @@ class ModelGateway:
         self._live_smoke_scope = live_smoke_scope
         self._retries = 0 if self._live and not configured_live_models else retries_per_model
         self._timeout = attempt_timeout_s
+        self._connect_timeout = connect_timeout_s
         self._clock = clock
         self._sleep = sleep
         self._jitter = jitter
@@ -194,7 +200,9 @@ class ModelGateway:
         }
         self._client = httpx.AsyncClient(
             transport=transport,
-            timeout=httpx.Timeout(attempt_timeout_s, connect=min(5, attempt_timeout_s)),
+            timeout=httpx.Timeout(
+                attempt_timeout_s, connect=min(connect_timeout_s, attempt_timeout_s)
+            ),
             limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
             follow_redirects=False,
             trust_env=False,
@@ -601,7 +609,9 @@ class ModelGateway:
                         prepared.wire.url,
                         headers=prepared.wire.headers,
                         json=prepared.wire.body,
-                        timeout=httpx.Timeout(time_limit, connect=min(time_limit, 5)),
+                        timeout=httpx.Timeout(
+                            time_limit, connect=min(time_limit, self._connect_timeout)
+                        ),
                         follow_redirects=False,
                     )
                 provider_status = response.status_code

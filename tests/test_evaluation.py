@@ -11,6 +11,7 @@ from planner.citations import bind_citation
 from planner.completion import VerifiedPlan, VerifiedStep
 from planner.config import Settings
 from planner.evaluation import (
+    JUDGE_PROMPT,
     Judgment,
     Scenario,
     aggregate,
@@ -189,8 +190,11 @@ async def test_fixed_batched_judge_keeps_rubric_out_of_workflow_and_reports_erro
             case(),
             checkpoint=lambda stage, value: checkpoints.append((stage, value)),
         )
+    assert "error" not in row, row.get("error")
     assert [stage for stage, _ in checkpoints] == ["answer", "judge"]
     assert checkpoints[0][1]["answer"]["plan"]
+    assert calls[0]["evidence"][0]["text"] == QUOTE
+    assert calls[0]["evidence"][0]["status"] == "candidate"
     assert len(calls) == 1 and [attempt["stage"] for attempt in row["attempts"]] == ["judge"]
     runner_input = graph.ainvoke.await_args.args[0]
     assert runner_input["optimization"] is True and "rubric" not in runner_input
@@ -198,3 +202,73 @@ async def test_fixed_batched_judge_keeps_rubric_out_of_workflow_and_reports_erro
     assert report["passed"] and report["raw_hallucination_rate"] == 1
     failed = aggregate([{**row, "error": "deadline_exceeded", "schema_valid": False}])
     assert failed["failed_scenarios"] == ["S01"] and not failed["passed"]
+
+
+@pytest.mark.asyncio
+async def test_full_context_splits_judge_populations_when_packet_exceeds_tpm():
+    supplied = evidence()
+    result = VerifiedPlan(
+        (
+            VerifiedStep(
+                ("e1",),
+                "Review the synthetic requirement",
+                "Conditions apply",
+                (
+                    bind_citation(
+                        DraftCitation(evidence_id="live", quote=QUOTE), supplied, current_rule=True
+                    ),
+                ),
+            ),
+        ),
+        (),
+        (),
+        (),
+        (),
+        supplied,
+    )
+    pipeline = SimpleNamespace(full_context=True, full_context_dropped=[])
+    graph = SimpleNamespace(
+        ainvoke=AsyncMock(
+            return_value={
+                "draft": draft(QUOTE),
+                "resolved": SimpleNamespace(chunks=tuple(supplied.values())),
+                "result": result,
+                "pipeline": pipeline,
+            }
+        )
+    )
+    calls = []
+
+    def respond(request):
+        messages = json.loads(request.content)["messages"]
+        assert any(message["content"] == JUDGE_PROMPT for message in messages)
+        data = json.loads(messages[-1]["content"])
+        calls.append(data)
+        items = [item for item in data["raw"] or data["final"] if item["kind"] != "open_question"]
+        return mock_reply(
+            {
+                "key_points": {
+                    point["id"]: (data["final"][0]["id"] if data["final"] else None)
+                    for point in data["rubric"]
+                },
+                "claims": {item["id"]: "supported" for item in items},
+                "scenario_correct": bool(data["final"]),
+            }
+        )
+
+    async with mock_gateway(respond, context_window=32768) as gateway:
+        gateway._fits = lambda request, schema: (
+            not (
+                "raw" in json.loads(request.messages[-1].content)
+                and "final" in json.loads(request.messages[-1].content)
+                and json.loads(request.messages[-1].content)["raw"]
+                and json.loads(request.messages[-1].content)["final"]
+            )
+        )
+        row = await evaluate_case(SimpleNamespace(graph=graph, gateway=gateway), Settings(), case())
+    assert "error" not in row, row.get("error")
+    assert len(calls) == 2
+    assert calls[0]["raw"] == [] and calls[0]["final"][0]["id"].startswith("raw:")
+    assert calls[0]["rubric"] == []
+    assert calls[1]["raw"] == [] and calls[1]["final"][0]["id"].startswith("final:")
+    assert [attempt["stage"] for attempt in row["attempts"]] == ["judge", "judge"]

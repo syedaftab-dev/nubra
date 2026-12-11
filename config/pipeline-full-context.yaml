@@ -9,7 +9,7 @@ stages:
     fallback: []
   verifier:
     model: groq-verifier
-    max_output_tokens: 700
+    max_output_tokens: 600
     fallback: []
   judge:
     model: groq-judge

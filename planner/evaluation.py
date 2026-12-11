@@ -10,13 +10,22 @@ from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 from statistics import mean
 from time import monotonic
 from typing import Annotated, Literal
 
 import httpx
-from pydantic import BaseModel, Field, PositiveInt, StringConstraints, ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    PositiveInt,
+    StringConstraints,
+    ValidationError,
+    create_model,
+    model_validator,
+)
 
 from planner.amendments import ResolvedEvidence
 from planner.citations import Citation, bind_citation
@@ -110,12 +119,45 @@ class Judgment(DraftModel):
     scenario_correct: bool
 
 
+_JUDGMENT_SCHEMAS = {}
+
+
+def judgment_schema(
+    key_point_ids: set[str], required_claim_ids: set[str], allowed_claim_ids: set[str]
+):
+    identity = (
+        tuple(sorted(key_point_ids)),
+        tuple(sorted(required_claim_ids)),
+        tuple(sorted(allowed_claim_ids)),
+    )
+    if schema := _JUDGMENT_SCHEMAS.get(identity):
+        return schema
+
+    @model_validator(mode="after")
+    def validate_expected_ids(self):
+        if self.key_points.keys() != key_point_ids:
+            raise ValueError("Judge response must use the supplied key-point IDs")
+        if not required_claim_ids <= self.claims.keys() or self.claims.keys() - allowed_claim_ids:
+            raise ValueError("Judge response must use the supplied answer-item IDs")
+        return self
+
+    suffix = sha256(repr(identity).encode()).hexdigest()[:12]
+    schema = create_model(
+        f"ExpectedJudgment_{suffix}",
+        __base__=Judgment,
+        __validators__={"validate_expected_ids": validate_expected_ids},
+    )
+    _JUDGMENT_SCHEMAS[identity] = schema
+    return schema
+
+
 @dataclass(frozen=True)
 class AnswerItem:
     id: str
     kind: Kind
     text: tuple[str, str]
     citations: tuple[str, ...]
+    quote_texts: tuple[tuple[str, str], ...]
     anchors: frozenset[tuple[str, int]]
     valid: bool
 
@@ -131,7 +173,7 @@ def answer_items(
     )
     for kind, items, left, right in groups:
         for i, item in enumerate(items, 1):
-            anchors, ids = set(), []
+            anchors, ids, quote_texts = set(), [], []
             for cite in item.citations:
                 bound = bind_citation(
                     DraftCitation(evidence_id=cite.evidence_id, quote=cite.quote),
@@ -142,13 +184,15 @@ def answer_items(
                     not isinstance(cite, Citation) or bound == cite
                 ):
                     ids.append(cite.evidence_id)
-                    anchors.add((supplied[cite.evidence_id].evidence.document_id, bound.page))
+                    quote_texts.append((bound.evidence_id, bound.quote))
+                    anchors.add((supplied[bound.evidence_id].evidence.document_id, bound.page))
             rows.append(
                 AnswerItem(
                     f"{prefix}:{kind}:{i}",
                     kind,
                     (getattr(item, left), getattr(item, right)),
                     tuple(ids),
+                    tuple(quote_texts),
                     frozenset(anchors),
                     len(ids) == len(item.citations) and (bool(ids) or kind == "open_question"),
                 )
@@ -238,6 +282,29 @@ def judge_item(item: AnswerItem) -> dict:
     }
 
 
+def judge_evidence_record(item: ResolvedEvidence, quotes: list[str]) -> dict:
+    """Send only already-validated verbatim citation spans to the judge."""
+    record = evidence_record(item)
+    return {
+        key: record[key]
+        for key in (
+            "id",
+            "document",
+            "page",
+            "section",
+            "status",
+            "scoped_passages",
+            "quote_scope_records",
+            "authority_rank",
+            "content_type",
+            "effective",
+            "conflict_ids",
+            "relationships",
+        )
+        if key in record
+    } | {"text": "\n".join(dict.fromkeys(quotes))}
+
+
 async def evaluate_case(
     runtime: PlanRuntime,
     settings: Settings,
@@ -268,6 +335,10 @@ async def evaluate_case(
                 },
                 config={"recursion_limit": 8},
             )
+            pipeline = state.get("pipeline")
+            if pipeline is not None and pipeline.full_context:
+                row["dropped_planner_items"] = list(pipeline.full_context_dropped)
+                row["dropped_planner_item_count"] = len(state["pipeline"].full_context_dropped)
             elapsed = (monotonic() - started) * 1000
             row["answer_latency_ms"] = round(elapsed, 3)
             result = state["result"]
@@ -280,6 +351,9 @@ async def evaluate_case(
                         "draft": state["draft"].model_dump(mode="json"),
                         "answer": answer.model_dump(mode="json"),
                         "validation_issues": [vars(issue) for issue in result.validation_issues],
+                        "dropped_planner_items": list(pipeline.full_context_dropped)
+                        if pipeline is not None
+                        else [],
                         "attempts": [
                             attempt.model_dump(mode="json") for attempt in context.attempts
                         ],
@@ -291,27 +365,119 @@ async def evaluate_case(
             final = answer_items("final", result, result.evidence)
             cited = dict.fromkeys(key for item in (*raw, *final) for key in item.citations)
             passages = initial | result.evidence
+            cited_quotes: dict[str, list[str]] = {}
+            for item in (*raw, *final):
+                for evidence_id, quote in item.quote_texts:
+                    cited_quotes.setdefault(evidence_id, []).append(quote)
+            judge_data = {
+                "scenario": case.scenario,
+                "as_of": case.as_of_date.isoformat(),
+                "rubric": [point.model_dump() for point in case.key_points],
+                "expect": case.expect.model_dump(),
+                "review_notes": case.review_notes,
+                "raw": [judge_item(item) for item in raw],
+                "final": [judge_item(item) for item in final],
+                "evidence": [
+                    judge_evidence_record(passages[key], cited_quotes.get(key, [])) for key in cited
+                ],
+            }
+            if pipeline is not None and pipeline.full_context:
+                judge_data.update(
+                    expected_key_point_ids=[point.id for point in case.key_points],
+                    expected_claim_ids=[
+                        item.id for item in (*raw, *final) if item.kind != "open_question"
+                    ],
+                )
             request = runtime.gateway.request_for(
                 "judge",
-                messages(
-                    JUDGE_PROMPT,
-                    {
-                        "scenario": case.scenario,
-                        "as_of": case.as_of_date.isoformat(),
-                        "rubric": [point.model_dump() for point in case.key_points],
-                        "expect": case.expect.model_dump(),
-                        "review_notes": case.review_notes,
-                        "raw": [judge_item(item) for item in raw],
-                        "final": [judge_item(item) for item in final],
-                        "evidence": [evidence_record(passages[key]) for key in cited],
-                    },
-                ),
+                messages(JUDGE_PROMPT, judge_data),
                 context,
                 deadline=deadline,
             )
             if request is None:
                 raise GatewayError("missing_model")
-            judgment = await runtime.gateway.generate_json(request, Judgment, optimization=True)
+            fits = getattr(runtime.gateway, "_fits", None)
+            if pipeline is not None and pipeline.full_context and callable(fits):
+                raw_data = {
+                    **json.loads(request.messages[-1].content),
+                    "rubric": [],
+                    "raw": [],
+                    "final": [judge_item(item) for item in raw],
+                    "evidence": [
+                        judge_evidence_record(passages[key], cited_quotes.get(key, []))
+                        for key in dict.fromkeys(
+                            citation for item in raw for citation in item.citations
+                        )
+                    ],
+                    "expected_key_point_ids": [],
+                    "expected_claim_ids": [item.id for item in raw if item.kind != "open_question"],
+                }
+                final_data = {
+                    **json.loads(request.messages[-1].content),
+                    "raw": [],
+                    "evidence": [
+                        judge_evidence_record(passages[key], cited_quotes.get(key, []))
+                        for key in dict.fromkeys(
+                            citation for item in final for citation in item.citations
+                        )
+                    ],
+                    "expected_key_point_ids": [point.id for point in case.key_points],
+                    "expected_claim_ids": [
+                        item.id for item in final if item.kind != "open_question"
+                    ],
+                }
+                raw_request = request.model_copy(
+                    update={"messages": messages(JUDGE_PROMPT, raw_data)}
+                )
+                final_request = request.model_copy(
+                    update={"messages": messages(JUDGE_PROMPT, final_data)}
+                )
+                if not fits(raw_request, Judgment) or not fits(final_request, Judgment):
+                    raise GatewayError("rate_limited")
+                raw_judgment = await runtime.gateway.generate_json(
+                    raw_request,
+                    judgment_schema(
+                        set(),
+                        {item.id for item in raw if item.kind != "open_question"},
+                        {item.id for item in raw},
+                    ),
+                    optimization=True,
+                )
+                expected_raw = {item.id for item in raw if item.kind != "open_question"}
+                allowed_raw = {item.id for item in raw}
+                if not expected_raw <= raw_judgment.claims.keys() or (
+                    raw_judgment.claims.keys() - allowed_raw
+                ):
+                    raise GatewayError("schema_validation")
+                if checkpoint is not None:
+                    checkpoint("judge_raw", raw_judgment.model_dump(mode="json"))
+                final_judgment = await runtime.gateway.generate_json(
+                    final_request,
+                    judgment_schema(
+                        {point.id for point in case.key_points},
+                        {item.id for item in final if item.kind != "open_question"},
+                        {item.id for item in final},
+                    ),
+                    optimization=True,
+                )
+                expected_final = {item.id for item in final if item.kind != "open_question"}
+                allowed_final = {item.id for item in final}
+                if not expected_final <= final_judgment.claims.keys() or (
+                    final_judgment.claims.keys() - allowed_final
+                ):
+                    raise GatewayError("schema_validation")
+                judgment = Judgment.model_validate(
+                    {
+                        "key_points": final_judgment.key_points,
+                        "claims": {
+                            **{key: raw_judgment.claims[key] for key in expected_raw},
+                            **{key: final_judgment.claims[key] for key in expected_final},
+                        },
+                        "scenario_correct": final_judgment.scenario_correct,
+                    }
+                )
+            else:
+                judgment = await runtime.gateway.generate_json(request, Judgment, optimization=True)
             if checkpoint is not None:
                 checkpoint("judge", judgment.model_dump(mode="json"))
             row.update(score(case, raw, final, judgment))

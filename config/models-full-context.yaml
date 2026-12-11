@@ -46,7 +46,7 @@ models:
     requests_per_minute: 30
     tokens_per_minute: 8000
   shared_quota_group: groq-full-context
-  max_output_tokens: 700
+  max_output_tokens: 600
   extra_body:
     reasoning_effort: low
   max_tokens_param: max_completion_tokens

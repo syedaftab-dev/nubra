@@ -89,6 +89,7 @@ def build_live_runtime(
             "cache": settings.full_context_cache,
             "spacing_redis": getattr(budgets, "_client", None),
             "attempt_timeout_s": 600,
+            "connect_timeout_s": 30,
             "retries_per_model": 0,
         }
     gateway = gateway_type(

@@ -184,6 +184,7 @@ class LLMRequest(BaseModel):
     deadline: float = Field(gt=0, allow_inf_nan=False)
     context: RequestContext = Field(repr=False)
     single_attempt: bool = False
+    response_format: dict[str, object] | None = None
 
 
 class LLMResponse(BaseModel):
