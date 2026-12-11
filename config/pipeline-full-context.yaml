@@ -9,7 +9,7 @@ stages:
     fallback: []
   verifier:
     model: gemini-wiring
-    max_output_tokens: 4096
+    max_output_tokens: 8192
     fallback: []
   judge:
     model: groq-judge
