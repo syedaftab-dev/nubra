@@ -62,7 +62,7 @@ class CitationCheck:
 
 
 def _contains_quote(text: str, quote: str) -> bool:
-    return 6 <= len(quote.split()) <= 40 and bool(quote_spans(text, quote))
+    return len(quote.split()) >= 6 and bool(quote_spans(text, quote))
 
 
 def bind_citation(
@@ -71,6 +71,25 @@ def bind_citation(
     entry = supplied.get(citation.evidence_id)
     if entry is None:
         return "unknown_evidence"
+    quote = _quote_text(citation.quote)
+    result = _bind_passage(citation, entry, quote, current_rule=current_rule)
+    if result != "quote_mismatch":
+        return result
+    # Count every matching passage before checking eligibility. An inactive match
+    # must not make an otherwise ambiguous attribution appear unique.
+    matches = [
+        other
+        for key, other in supplied.items()
+        if key != citation.evidence_id and _contains_quote(other.citation_text(), quote)
+    ]
+    if len(matches) != 1:
+        return result
+    return _bind_passage(citation, matches[0], quote, current_rule=current_rule)
+
+
+def _bind_passage(
+    citation: DraftCitation, entry: ResolvedEvidence, quote: str, *, current_rule: bool
+) -> Citation | IssueCode:
     hit = entry.evidence
     scoped_ids = {scope.record_id for scope in entry.quote_scopes}
     scoped_uncertainty = any(
@@ -93,8 +112,8 @@ def bind_citation(
         or (current_rule and scoped_uncertainty)
     ):
         return "inactive_evidence"
-    text, quote = entry.citation_text(), _quote_text(citation.quote)
-    spans = quote_spans(text, quote) if 6 <= len(quote.split()) <= 40 else ()
+    text = entry.citation_text()
+    spans = quote_spans(text, quote) if len(quote.split()) >= 6 else ()
     if not spans:
         return "quote_mismatch"
     disputed = tuple(
@@ -110,7 +129,7 @@ def bind_citation(
         hit.page,
         hit.page_basis,
         hit.section,
-        citation.quote,
+        " ".join(quote.split()[:40]) if len(quote.split()) > 40 else citation.quote,
         hit.source_hash,
         hit.text_source,
         disputed,
@@ -135,7 +154,22 @@ def check_item(
             issues.append(
                 ValidationIssue(result, item_id, item.element_ids, draft_citation.evidence_id)
             )
-    return (None, tuple(issues)) if issues else (CheckedItem(item_id, item, tuple(citations)), ())
+    if citations:
+        issues = [
+            issue for issue in issues if issue.code not in {"quote_mismatch", "unknown_evidence"}
+        ]
+    if issues:
+        return None, tuple(issues)
+    # Subsequent semantic verification reads item.citations, so pass it the same
+    # validated, possibly rebound/trimmed citations used for final assembly.
+    item = item.model_copy(
+        update={
+            "citations": tuple(
+                DraftCitation(evidence_id=cite.evidence_id, quote=cite.quote) for cite in citations
+            )
+        }
+    )
+    return CheckedItem(item_id, item, tuple(citations)), ()
 
 
 def validate_citations(
