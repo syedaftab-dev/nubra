@@ -1,50 +1,45 @@
 # Nubra Compliance Planner architecture
 
-The service runs two Uvicorn workers by default and uses Qdrant and Redis. The API and optimizer will share a thin LangGraph pipeline and HTTPX model gateway. Ingestion runs separately from API workers. The [high-level design](HLD.md) covers the full pipeline.
+This page is a compact architecture reference. The [canonical HLD](HLD.md) documents runtime modes, evidence handling, safeguards, evaluation, and delivery boundaries.
+
+## Request path
 
 ```mermaid
 flowchart TD
-    Client["HTTP caller or Python SDK"] --> API["FastAPI · POST /v1/plan"]
-    Eval["Evaluation and optimization CLI"] --> Analyze
-    API --> Analyze
-    Analyze["Scenario analyzer"] --> Retrieve["Qdrant hybrid retrieval · sparse and dense search"]
-    Retrieve --> Expand["Amendment-aware evidence expansion"]
-    Expand --> Plan["Compliance planner"]
-    Plan --> Cite["Deterministic citation validation"]
-    Cite --> Verify["Batched claim verification"]
-    Verify --> Build["Structured response builder"]
-    Build --> Output["JSON response or evaluation input"]
-
-    Corpus["Supplied regulatory corpus"] --> Ingest["Local extraction, chunking, and indexing CLI"]
-    Ingest --> Index["Qdrant named vectors and versioned index manifest"]
-    Index --> Retrieve
-    Amendments["Manually verified amendment relationships"] --> Expand
-
-    Analyze -. model call .-> Gateway["HTTPX model gateway"]
-    Plan -. model call .-> Gateway
-    Verify -. model call .-> Gateway
-    Eval -. judge call .-> Gateway
-    Gateway --> Policy["Redis global budget and sliding-window RPM/TPM"]
-    Gateway --> Providers["Configured model providers"]
+    Client[User, Swagger UI, or Python SDK] --> API[FastAPI API]
+    API --> Graph[LangGraph workflow]
+    Graph --> Analyzer[Scenario analyzer]
+    Analyzer --> Search[Hybrid retrieval]
+    Search --> Resolve[Amendment and conflict resolver]
+    Resolve --> Planner[Compliance planner]
+    Planner --> Validate[Citation validator]
+    Validate --> Verify[Semantic verifier]
+    Verify -->|Pass| Build[Response builder]
+    Verify -->|Correction needed| Repair[One bounded repair]
+    Repair --> Build
 ```
 
-## Subsystem boundaries
+This is the default `PLANNER_MODE=retrieval` path. Optional `full_context` mode supplies eligible current passages directly and disables planner repair.
 
-| Subsystem | Responsibility |
+## Offline index path
+
+```mermaid
+flowchart TD
+    Source[Supplied SEBI / NSE documents] --> Extract[Extraction and OCR review]
+    Extract --> Chunk[Page-aware chunking]
+    Chunk --> Vectors[Dense and sparse embeddings]
+    Vectors --> Qdrant[(Qdrant)]
+```
+
+## Component responsibilities
+
+| Component | Responsibility |
 | --- | --- |
-| API and SDK | The API exposes liveness at `GET /healthz` and dependency and index readiness at `GET /readyz`. The planned SDK owns typed HTTP calls, exceptions, and its retry policy. |
-| Ingestion and index | Extracts page-anchored original and normalized text, assigns stable document and chunk IDs, and writes named vectors and chunk metadata to Qdrant with a versioned manifest. |
-| Retrieval and amendment expansion | Combines dense and BM25 sparse retrieval through Qdrant and RRF. Expands related evidence using explicitly verified amendment scope, including partial amendments and clarifications. |
-| Pipeline and evidence validation | Orchestrates configurable analyzer, planner, and verifier stages. The planner returns evidence IDs and quotes. Deterministic checks enforce evidence membership, quote presence, and supersession rules. The batched verifier checks semantic support. The response builder resolves source names and pages from trusted metadata. |
-| Model gateway and accounting | Exposes one normalized asynchronous interface to configured OpenAI-compatible and Anthropic providers. Owns timeouts, deadlines, attempt retries, fallback, rolling rate limits, budget reservations, and reconciliation. |
-| Evaluation and optimization | Measures retrieval independently and scores end-to-end answers using reviewed gold data and a fixed judge. Reuses versioned stage outputs during coordinate search and routes judge calls through the same gateway as application calls. |
+| Qdrant | Named dense and BM25 sparse vectors, hybrid retrieval, and indexed source metadata. |
+| Redis | Atomic global budget accounting and distributed rolling-window RPM/TPM. Expired or ambiguous reservations remain uncertain; Redis failure blocks inference. |
+| Model Gateway | Provider protocol adapters, model configuration, rate admission, spend reservation, retries, timeouts, fallback, and attempt-level usage. |
+| Evaluation and optimizer | Fixed-judge scoring of the 22-case optimization set; reference, per-stage sweeps, combination, and finalist selection. Holdout stays outside tuning. |
 
-## Evidence and trust
+## Trust boundaries
 
-Raw documents are the regulatory source of truth. The local index links each candidate back to its document version and page. Verified amendment records identify relationship type and scoped anchors. A newer document's date alone cannot establish that an older provision was superseded.
-
-Scenarios, retrieved excerpts, and model output cross trust boundaries. The pipeline treats scenarios and excerpts as data, validates model output against schemas, and enforces citations before an answer is returned. A request can take one bounded repair pass. Unsupported claims that remain after verification are removed or surfaced as open questions. External model calls use corpus excerpts only within authorized provider permissions.
-
-## Async execution and spend
-
-Each worker owns its async clients and per-request budget state. Redis will coordinate global budget reservations and sliding-window RPM/TPM using Lua and Redis server time. Expired reservations become uncertain expenditure, and accounting failures fail closed. Blocking embedding inference runs off the event loop. The gateway releases locks before network calls or sleep and reconciles each attempt.
+The supplied documents are the regulatory source. Source IDs, page numbers, trusted quotation text, status, and amendment scope come from the evidence store and resolver. User scenarios, retrieved text, and generated output are treated as untrusted data. Citation validation runs before semantic verification; unsupported content is removed or surfaced as an open question. No model-generated citation metadata overrides trusted source metadata.

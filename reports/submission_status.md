@@ -2,7 +2,7 @@
 
 The three-page original AI Engineer Intern Assignment (1).pdf is the acceptance checklist. Its section 2 refers to HR for the deadline, submission address and repository access. The user states that the deadline is today. Internal retrieval recall and context-coverage targets are excluded from submission gates.
 
-The submission files and reproducible service are prepared locally. Actual regulatory answers, real 22-case accuracy and a qualifying real optimizer selection remain blocked. The current Git working tree contains uncommitted implementation and report changes. The existing full commit history is preserved. No remote submission was sent.
+The submission files and reproducible service are prepared locally. Actual regulatory accuracy, a completed real 22-case evaluation, and a qualifying real optimizer selection remain unverified. The tracked Git working tree is clean at the latest pushed commit; local untracked probes and restricted reports are preserved. No remote submission was sent.
 
 ## Assignment requirements
 
@@ -23,11 +23,11 @@ The submission files and reproducible service are prepared locally. Actual regul
 
 Groq catalog authentication returned HTTP 200 and Qwen 3.8 was listed. No verified account data-controls record or Groq-specific regulatory excerpt permission was available. The existing authorization specifically allowed verified public excerpts through zero-priced OpenRouter routes. OpenRouter account authentication returned HTTP 401. The .env file predates that failed preflight and was not changed. No key values were printed.
 
-Both current real evaluation and optimizer setup commands stopped before provider dispatch because live processing approval is absent. An external judge would additionally require authorization to process the rubric, or a permitted local judge. Paid billing was not enabled. The three real regulatory requests, Q, hallucination, real cost, real p50/p95 and real before/after optimization cost are unavailable. These fields are null in the machine-readable summary.
+The latest real-model attempt was one S01 planner call to the configured Gemini route with a 32,768-token output cap and high reasoning effort. The provider returned HTTP 503 for high demand before producing content or usage. No verifier or judge call ran, so zero real evaluation cases completed; Q, hallucination, and successful-answer latency are unavailable. The recorded provider-attempt latency is not answer latency. No automatic retry or paid billing was used. The machine-readable full-context run record preserves unknown usage rather than assuming that a rejected attempt incurred no provider-side usage.
 
 ## Local measurements
 
-The installed SDK used the rebuilt two-worker API on 127.0.0.1:18016. Each of the three original assignment scenarios returned HTTP 200, zero plan items, zero prohibitions and one open question. They used 1,800 total input and 1,080 output mock tokens. Configured mock prices were zero. Their observed latencies were 508.263, 358.825 and 319.775 ms. The asynchronous client also completed a request. These measurements demonstrate schema and integration behavior.
+The installed SDK used the rebuilt two-worker API on 127.0.0.1:18016. Each of the three original assignment scenarios returned HTTP 200, zero plan items, zero prohibitions and one open question. They used 1,800 total input and 1,080 output mock tokens. Configured mock prices were zero. Their observed latencies were 508.263, 358.825 and 319.775 ms. The asynchronous client also completed a request. These historical mock measurements demonstrate schema and integration behavior, not regulatory quality. In a separate December 11 verification, Compose services were running; `/healthz`, `/readyz`, `/docs`, and `/openapi.json` returned 200, and one synthetic planning request returned HTTP 200 in mock mode with the required response fields and list-shaped `usage.models`.
 
 The metadata bootstrap completed in 19.121 seconds over the restored 1,267-vector index. Prior fresh-volume bootstrap evidence measured 12.52 seconds versus 533.23 seconds for full ingestion. The current run preserved the original working index and volumes.
 
@@ -64,6 +64,6 @@ The frozen optimization dataset is eligible for version control because it is an
 
 ## Remaining blockers
 
-- Confirm the intended Groq data-processing permission and account retention configuration, or supply an authenticated already-authorized free route.
-- Complete and measure the three real examples, the real 22-case evaluation and a feasible optimizer run. No regulatory mock output establishes these gates.
+- Obtain a successful permitted free-provider response before claiming real regulatory performance. The latest Gemini S01 call stopped on provider HTTP 503, and no real answer or evaluation case completed.
+- Complete and measure the three real examples, the real 22-case evaluation and a feasible optimizer run. No regulatory mock output establishes these results.
 - Commit and push the prepared local changes when authorized, then send the repository link and two-page PDF using HR?s address and access instructions. Those external delivery details remain unavailable locally.

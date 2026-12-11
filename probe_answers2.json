@@ -1,0 +1,134 @@
+[
+ {
+  "id": "S05",
+  "model": "gemini-3.5-flash-lite",
+  "items": [
+   {
+    "type": "plan",
+    "claim": "A research analyst with a maximum of 200 clients on any day of the previous financial year must maintain a deposit of Rs. 2 lakhs.",
+    "citations": [
+     {
+      "id": "E350",
+      "quote": "151 to 300 clients | ₹ 2 lakh",
+      "doc": "doc_15",
+      "page": 7
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The required deposit must be maintained in the form of units of liquid mutual fund or an overnight mutual fund or as a deposit maintained with a scheduled bank, and marked as lien in favour of the Research Analyst Administration and Supervisory Body (RAASB) in the specified manner and form.",
+    "citations": [
+     {
+      "id": "E349",
+      "quote": "an RA shall maintain the deposit in the form of units of liquid mutual fund or an overnight mutual fund or as a deposit maintained with a scheduled bank.",
+      "doc": "doc_15",
+      "page": 7
+     },
+     {
+      "id": "E351",
+      "quote": "The deposit shall be marked as lien in favour of Research Analyst Administration and Supervisory body (RAASB), in the manner and form as may be specified by RAASB.",
+      "doc": "doc_15",
+      "page": 7
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "completion_tokens": 220,
+   "prompt_tokens": 155371,
+   "total_tokens": 155591
+  }
+ },
+ {
+  "id": "S10",
+  "model": "gemini-3.5-flash-lite",
+  "items": [
+   {
+    "type": "not_allowed",
+    "claim": "An ordinary retail investor cannot be classified as a 'tech-savvy retail investor' when subscribing to a prebuilt vendor algo, as static IP access is restricted exclusively to tech-savvy retail investors who develop their own algorithms using programming knowledge, and vendors/brokers are strictly prohibited from providing static IP access to retail clients who do not meet this definition.",
+    "citations": [
+     {
+      "id": "E3",
+      "quote": "Algos developed by tech-savvy retail investors themselves, using programming knowledge, shall also be registered with the Exchange",
+      "doc": "doc_01",
+      "page": 2
+     },
+     {
+      "id": "E271",
+      "quote": "The Static IP is intended only for ‘Tech-savvy Retail Investors’ who develop their own algos using programming knowledge",
+      "doc": "doc_12",
+      "page": 1
+     },
+     {
+      "id": "E276",
+      "quote": "Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail clients who do not fall under the category of ‘Tech-savvy Retail Investors’ for Algorithmic Trading.",
+      "doc": "doc_12",
+      "page": 2
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "completion_tokens": 266,
+   "prompt_tokens": 155370,
+   "total_tokens": 155636
+  }
+ },
+ {
+  "id": "S15",
+  "model": "gemini-3.5-flash-lite",
+  "items": [
+   {
+    "type": "plan",
+    "claim": "Tech-savvy retail investors who develop their own algorithms using programming knowledge are permitted to include retail investors who get the algorithms developed through third parties or others, and they must register their algorithm with each Exchange and obtain a unique algorithm ID if they wish to place orders at a speed exceeding the Threshold Order Per Second (OPS) of 10 OPS.",
+    "citations": [
+     {
+      "id": "E3",
+      "quote": "Algos developed by tech-savvy retail investors themselves, using programming knowledge, shall also be registered with the Exchange",
+      "doc": "doc_01",
+      "page": 2
+     },
+     {
+      "id": "E23",
+      "quote": "Tech savvy retail investors’ shall also include retail investors who get the Algos developed through third parties /others.",
+      "doc": "doc_03",
+      "page": 4
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "completion_tokens": 143,
+   "prompt_tokens": 155378,
+   "total_tokens": 155521
+  }
+ },
+ {
+  "id": "S19",
+  "model": "gemini-3.5-flash-lite",
+  "items": [
+   {
+    "type": "plan",
+    "claim": "For a research entity or research analyst, the requirement to maintain records of communications including emails and call recordings with all clients including prospective clients applies in specified manner, but the requirement to maintain call recordings of communications with clients which are institutional investors shall not be mandatory.",
+    "citations": [
+     {
+      "id": "E313",
+      "quote": "records of communications including emails, call recordings [...] with all clients including prospective clients in such manner as may be specified"
+     },
+     {
+      "id": "E313",
+      "quote": "Provided that the requirement to maintain call recordings of communications with clients which are institutional investors shall not be mandatory.",
+      "doc": "doc_14",
+      "page": 21
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "completion_tokens": 182,
+   "prompt_tokens": 155389,
+   "total_tokens": 155571
+  }
+ }
+]

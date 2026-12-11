@@ -1,0 +1,707 @@
+    [
+    {
+    "id": "S01",
+    "model": "gemini-3.8-flash",
+    "items": [
+    {
+        "type": "plan",
+        "claim": "Before enabling retail clients to deploy their own algorithms (such as Python scripts) via trading APIs, the stockbroker must obtain a specific undertaking confirming that the client meets the SEBI definition of a 'Tech-savvy Retail Client' by developing their own algorithms using programming knowledge. The undertaking must also explicitly record that because the client develops the algo logic themselves, they have no recourse to the Exchange's Investor Grievance mechanism for losses incurred from that logic; failure to obtain this undertaking subjects the broker to a penalty of Rs. 5,000 per client up to Rs. 1 lakh for the first instance, escalating by 50% for the second instance and 100% for subsequent instances under NSE Circular Ref. No. 58/2026 dated November 20, 2026.",
+        "citations": [
+        {
+        "id": "E276 p2",
+        "quote": "meet the requirements of the SEBI definition of ‘Tech-savvy’ Retail clients i.e. they are Retail clients who develop their own algos using programming knowledge.",
+        "doc": "doc_12",
+        "page": 2
+        },
+        {
+        "id": "E274 p2",
+        "quote": "Rs. 5,000/- per client, subject to maximum penalty of Rs. 1 lakh",
+        "doc": "doc_12",
+        "page": 2
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The stockbroker must restrict the use of self-developed client algorithms strictly to the retail client and their family, defined exclusively as self, spouse, dependent children, and dependent parents. Under the standard terms and conditions of the API facility, the client is expressly prohibited from deploying the API connection to execute trades on behalf of any other person or external entity.",
+        "citations": [
+        {
+        "id": "E3 p2",
+        "quote": "permitted to be used by such retail investors for their family (but not for other investors). ‘Family’ for this purpose would mean self, spouse, dependent children and dependent parents.",
+        "doc": "doc_01",
+        "page": 2
+        },
+        {
+        "id": "E78 p1",
+        "quote": "used only to execute the trades of the client and shall not be used for transactions on behalf of any other person / entity.",
+        "doc": "doc_07",
+        "page": 1
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "For tech-savvy retail investors running their own code, the algo logic must reside and be hosted at the client's end using a whitelisted static IP address rather than hosted on the broker's cloud servers. The static IP must belong to the client, can only be mapped to one client at a time (unless shared within a family upon written request, registered email, or two-factor authentication), and cannot be modified or updated more than once per calendar week except under extenuating circumstances.",
+        "citations": [
+        {
+        "id": "E18 p2",
+        "quote": "Clients will have the ability to update their mapped static IP addresses as needed, but not more than once a calendar week.",
+        "doc": "doc_03",
+        "page": 2
+        },
+        {
+        "id": "E271 p1",
+        "quote": "Tech Savvy client is required to host the Algo using a static IP at their end where Algo logic resides instead of hosting the Algo on Trading Member’s cloud",
+        "doc": "doc_12",
+        "page": 1
+        }
+        ]
+    },
+    {
+        "type": "not_allowed",
+        "claim": "The stockbroker is forbidden from permitting open APIs or non-OAuth authentication methods for trading APIs. Access must be restricted strictly to a unique client-specific API key mapped to the broker-whitelisted static IP, authenticated exclusively via OAuth and two-factor authentication (2FA), and all API sessions must be compulsorily logged out every day before the start of the next trading day.",
+        "citations": [
+        {
+        "id": "E17 p2",
+        "quote": "All API sessions shall be compulsorily logged out every day before the start of the next trading day.",
+        "doc": "doc_03",
+        "page": 2
+        },
+        {
+        "id": "E64 p11",
+        "quote": "ensure that open API are not permitted, and access is being provided only through a unique client specific API key and static IP whitelisted by the broker",
+        "doc": "doc_05",
+        "page": 11
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The stockbroker must locate its servers that route API orders to the exchange trading system within India, and it must satisfy the Base Minimum Capital (BMC) requirement specified for Category 4 ('All trading members/ Brokers with Algo').",
+        "citations": [
+        {
+        "id": "E61 p10",
+        "quote": "Members desirous of providing Services through Algo Provider or API shall be required to fulfil the BMC requirement as applicable for Category 4 – “All trading members/ Brokers with Algo”",
+        "doc": "doc_05",
+        "page": 10
+        },
+        {
+        "id": "E63 p11",
+        "quote": "The broker’s server routing API /Algo Provider orders to the exchange trading system shall be located in India.",
+        "doc": "doc_05",
+        "page": 11
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "If the retail client's algorithm operates within the Threshold Order Per Second (TOPS) limit of not exceeding 10 orders per second per exchange/segment (measured on the calendar clock second of the broker server), the client is not required to register the strategy with the Exchange; however, if multiple API keys are issued, the broker must mandate that non-registered algos run exclusively through one predefined API key, tag the orders with generic Algo ID '99999', and mark the orders as algo orders.",
+        "citations": [
+        {
+        "id": "E21 p3",
+        "quote": "If the flow of algo orders from the client to the broker via API is below the defined Threshold Order Per Second (TOPS) i.e. 10 OPS per exchange, the client",
+        "doc": "doc_03",
+        "page": 3
+        },
+        {
+        "id": "E60 p10",
+        "quote": "Trading Members need to ensure that non-registered algos (within 10 orders per second i.e. OPS) developed by clients are run only through one of the predefined API keys.",
+        "doc": "doc_05",
+        "page": 10
+        }
+        ]
+    },
+    {
+        "type": "not_allowed",
+        "claim": "The stockbroker is prohibited from accepting or processing client orders that exceed the 10 OPS threshold without prior registration. If incoming order traffic exceeds 10 OPS, the broker must reject or not process the excess orders pursuant to its risk policies until the client formally registers the algorithm with each relevant stock exchange.",
+        "citations": [
+        {
+        "id": "E20 p3",
+        "quote": "If the broker receives orders that exceed the Threshold OPS limit, the broker shall reject/ not accept/not process any orders exceeding the OPS limit, in accordance with their policy.",
+        "doc": "doc_03",
+        "page": 3
+        },
+        {
+        "id": "E196 p42",
+        "quote": "If a client wishes to place orders at a speed exceeding the Threshold Order Per Second (OPS) i.e. 10 OPS, they must register their algorithm with each Exchange",
+        "doc": "doc_03",
+        "page": 3
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "When a client intends to place orders exceeding 10 OPS, the broker must register the client-developed algorithm on the Exchange's ENIT portal under the 'Client Direct API' category by submitting the client's PAN and UCC, API setup details, an auditor certificate (Annexure 7/Annexure III), a strategy write-up, and an RMS write-up; registration requests have a turnaround time (TAT) of T+10 working days, or a fast-track TAT of T+7 working days for Execution algos, after which all orders must carry the unique Exchange-allotted Algo ID.",
+        "citations": [
+        {
+        "id": "E45 p4",
+        "quote": "TAT is defined as T+10 working days for Algo registration requests being submitted to Exchange. In case of Execution algos, a faster TAT of T+7 working days will be applicable."
+        },
+        {
+        "id": "E60 p10",
+        "quote": "For orders being sent beyond 10 OPS, members are required to register the algos developed by clients as per process detailed above, for which unique algo id shall be assigned",
+        "doc": "doc_05",
+        "page": 10
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "If the client makes any modification or change to the logic of an approved registered algorithm, the client must notify the broker, and the broker must seek approval or registration updation from the Exchange before deployment. For algorithms classified as Black Box algos, no modifications are permitted, and any change in logic requires a fresh registration application along with Research Analyst registration.",
+        "citations": [
+        {
+        "id": "E23 p4",
+        "quote": "If a client desires to make any changes to the algorithm it is the client’s responsibility to inform the broker. The broker will then notify the exchange and seek appropriate registration updation.",
+        "doc": "doc_03",
+        "page": 4
+        },
+        {
+        "id": "E144 p16",
+        "quote": "No modification shall be allowed for registered Blackbox algos. Trading member shall be required to apply for fresh registration in case of any change in logic governing the algo’s",
+        "doc": "doc_11",
+        "page": 16
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The stockbroker must tag all client direct API order messages with a 15-digit NNF terminal identifier in which the first 12 digits are populated as '444444444444' (Client Direct API), the 13th digit is populated as an algo indicator ('0' for normal algo, '2' for algo using Smart Order Routing, or '4' for inter-exchange algo), and the 14th and 15th digits identify the vendor or in-house code ('00' for in-house).",
+        "citations": [
+        {
+        "id": "E39 p2",
+        "quote": "Client Direct API (Facility provided by TM to Clients to send order messages through API, other than the above options) | Y | 444444444444 | 13th digit should always be ALGO",
+        "doc": "doc_05",
+        "page": 2
+        },
+        {
+        "id": "E252 p67",
+        "quote": "Trading members are required to identify the orders emanating from NNF terminals by populating the 15-digit NNF field in the order structure for every order",
+        "doc": "doc_11",
+        "page": 67
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "All API orders must be validated through automated pre-trade risk management system (RMS) checks before reaching the Exchange, including order-level price band/dummy filter checks, quantity limits, order value limits, trade price protection, and client-level cumulative open order value limits (setting 'unlimited values' is prohibited). The algorithmic system must also maintain automated stoppage parameters triggered in the event of loops or runaway order executions.",
+        "citations": [
+        {
+        "id": "E68 p13",
+        "quote": "Algo orders shall not be released in breach of the price bands /dummy filters as defined by the Exchange in respective segments.",
+        "doc": "doc_11",
+        "page": 48
+        },
+        {
+        "id": "E69 p13",
+        "quote": "Algo shall account for all executed, unexecuted, and unconfirmed orders placed by the system before releasing further orders. Algo system shall have pre-defined parameters for an automatic stoppage"
+        }
+        ]
+    },
+    {
+        "type": "not_allowed",
+        "claim": "Stockbrokers providing client API facilities are strictly forbidden from placing algorithmic orders as unhedged Market Orders (orders must comply with Market Price Protection and be accompanied by limit prices) and are prohibited from internally crossing client trades; every order must be routed to the central Exchange trading system for matching.",
+        "citations": [
+        {
+        "id": "E62 p11",
+        "quote": "Trading members providing API /Algo Provider facility for routing client orders shall not be allowed to cross trades of their clients with each other. All orders must be offered to the market",
+        "doc": "doc_05",
+        "page": 11
+        },
+        {
+        "id": "E192 p40",
+        "quote": "Algo orders with order type as Market Order are not permitted.",
+        "doc": "doc_09",
+        "page": 3
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "While all other registered retail algorithmic strategies must participate in mandatory mock trading sessions on a monthly basis, individual tech-savvy retail clients deploying their own Python strategies are specifically exempted from participating in monthly mock sessions, as strategy outcome responsibility rests with the client and RMS checks remain with the broker.",
+        "citations": [
+        {
+        "id": "E100 p3",
+        "quote": "individual Tech savvy client is not required to participate in the monthly mock trading sessions, rest all the entities are required to participate in mandatory mock sessions",
+        "doc": "doc_09",
+        "page": 3
+        },
+        {
+        "id": "E153 p21",
+        "quote": "Individual Tech savvy client is not required to participate in the monthly mock trading sessions as the responsibility of outcome (Profit/Loss) is with the Tach-savvy client itself",
+        "doc": "doc_11",
+        "page": 21
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The stockbroker must issue the mandatory API Terms and Conditions to the client and execute an agreement incorporating confidentiality clauses, non-disclosure requirements, and encrypted submissions. The broker retains sole responsibility for supervising the API, preventing prohibited activities, and resolving all investor grievances arising from the facility.",
+        "citations": [
+        {
+        "id": "E65 p12",
+        "quote": "Brokers shall be solely responsible for handling investor grievances related to algo trading and the monitoring of APIs for prohibited activities.",
+        "doc": "doc_01",
+        "page": 3
+        },
+        {
+        "id": "E73 p15",
+        "quote": "a detailed agreement with respect to confidentiality clauses, non-disclosure agreements, encrypted submissions etc. needs to be entered between the concerned parties i.e. Broker, Vendor and Tech Savy client",
+        "doc": "doc_05",
+        "page": 15
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The broker must maintain complete transaction logs and audit trails capable of identifying the actual user and user ID for all client API orders and executions, retaining all audit trail records for at least 5 years. Furthermore, the broker must subject its algorithmic trading systems to an independent system audit every six months.",
+        "citations": [
+        {
+        "id": "E63 p11",
+        "quote": "The audit trail data should be available for at least 5 years.",
+        "doc": "doc_03",
+        "page": 5
+        },
+        {
+        "id": "E218 p52",
+        "quote": "The stock brokers that provide the facility of algorithmic trading shall subject their algorithmic trading system to a system audit every six months",
+        "doc": "doc_11",
+        "page": 52
+        }
+        ]
+    }
+    ],
+    "usage": {
+    "completion_tokens": 3395,
+    "prompt_tokens": 155362,
+    "total_tokens": 171513
+    }
+    },
+    {
+    "id": "S05",
+    "model": "gemini-3.8-flash",
+    "items": [
+    {
+        "type": "plan",
+        "claim": "Under the SEBI Master Circular for Research Analysts dated February 06, 2026, deposit requirements are determined by the maximum number of clients on any day of the previous financial year; for a research analyst having a maximum of 200 clients (which falls within the 151 to 300 clients bracket), the required deposit amount is ₹ 2 lakh.",
+        "citations": [
+        {
+        "id": "E349 p7",
+        "quote": "The deposit requirements shall be based on the maximum number of clients of RA on any day of the previous financial year, as under:",
+        "doc": "doc_15",
+        "page": 7
+        },
+        {
+        "id": "E350 p7",
+        "quote": "151 to 300 clients | ₹ 2 lakh",
+        "doc": "doc_15",
+        "page": 7
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "For the purpose of calculating client numbers to determine the applicable deposit amount, the total count of clients must encompass both fee-paying clients and non-fee paying clients receiving research services as a value-added service.",
+        "citations": [
+        {
+        "id": "E514 p98",
+        "quote": "Thus, the number of clients of RA/research entity shall mean total of fee-paying clients and non-fee paying clients of RA/research entity.",
+        "doc": "doc_15",
+        "page": 98
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The research analyst is required to hold and maintain the deposit in the form of units of a liquid mutual fund, an overnight mutual fund, or as a deposit maintained with a scheduled bank.",
+        "citations": [
+        {
+        "id": "E349 p7",
+        "quote": "an RA shall maintain the deposit in the form of units of liquid mutual fund or an overnight mutual fund or as a deposit maintained with a scheduled bank.",
+        "doc": "doc_15",
+        "page": 7
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The deposit must be marked as a lien in favour of the Research Analyst Administration and Supervisory Body (RAASB), in the form and manner stipulated by RAASB.",
+        "citations": [
+        {
+        "id": "E351 p7",
+        "quote": "The deposit shall be marked as lien in favour of Research Analyst Administration and Supervisory body (RAASB), in the manner and form as may be specified by RAASB.",
+        "doc": "doc_15",
+        "page": 7
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The lien-marked deposit is held to be available for utilization if the research analyst fails to satisfy dues arising out of conciliation and arbitration proceedings under the Online Dispute Resolution Mechanism or other mechanism specified by SEBI.",
+        "citations": [
+        {
+        "id": "E295 p11",
+        "quote": "deposit shall be available for utilization in case the research analyst fails to pay the dues emanating out of arbitration and conciliation proceedings, if any, under the Online Dispute Resolution Mechanism",
+        "doc": "doc_14",
+        "page": 11
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "Any revision to the deposit amount resulting from changes in the maximum client threshold from the previous financial year must be executed latest by April 30 of the subsequent financial year.",
+        "citations": [
+        {
+        "id": "E351 p7",
+        "quote": "The deposit amount may be revised for any change in applicable amount of deposit, based on the maximum number of clients in the previous financial year, latest by 30th April",
+        "doc": "doc_15",
+        "page": 7
+        }
+        ]
+    }
+    ],
+    "usage": {
+    "completion_tokens": 840,
+    "prompt_tokens": 155371,
+    "total_tokens": 159184
+    }
+    },
+    {
+    "id": "S10",
+    "model": "gemini-3.8-flash",
+    "items": [
+    {
+        "type": "not_allowed",
+        "claim": "A vendor and a trading member cannot classify purchasers of a prebuilt vendor algorithm as 'tech-savvy' retail clients or provide them with client static IP access. Under NSE Circular NSE/INSP/77559 dated November 20, 2026 (effective immediately), static IP access is strictly restricted to genuine tech-savvy retail investors who develop their own algorithms using programming knowledge, and trading members and algo providers are expressly prohibited from providing static IP access to retail clients who do not meet this definition.",
+        "citations": [
+        {
+        "id": "E271 p1",
+        "quote": "The Static IP is intended only for ‘Tech-savvy Retail Investors’ who develop their own algos using programming knowledge",
+        "doc": "doc_12",
+        "page": 1
+        },
+        {
+        "id": "E276 p2",
+        "quote": "Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail clients who do not fall under the category of ‘Tech-savvy Retail Investors’",
+        "doc": "doc_12",
+        "page": 2
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "For any retail investor lawfully classified and registered as a 'Tech-Savvy Retail Client', the trading member must obtain a specific client undertaking confirming that they develop their own algos using programming knowledge and declaring that they shall have no recourse to the Investor Grievance mechanism of the Exchange for losses incurred on account of the algorithm logic.",
+        "citations": [
+        {
+        "id": "E276 p2",
+        "quote": "Trading Members who are registering such “Tech-Savvy Retail Client” shall take an undertaking from such clients that “such clients meet the requirements of the SEBI definition of ‘Tech-savvy’ Retail clients",
+        "doc": "doc_12",
+        "page": 2
+        },
+        {
+        "id": "E276 p2",
+        "quote": "we shall have no recourse to the Investor Grievance mechanism of the Exchange in the event of losses incurred on account of the logic of Algo used.",
+        "doc": "doc_12",
+        "page": 2
+        }
+        ]
+    },
+    {
+        "type": "not_allowed",
+        "claim": "Misclassifying clients or failing to obtain the mandatory 'Tech-savvy Retail Client' undertaking attracts penal action against trading members consisting of a fine of Rs. 5,000 per client up to a maximum of Rs. 1 lakh for the first instance, an escalation of 50% for the second instance, and a 100% escalation for the third instance and onwards; concurrently, the Algo Provider's empanelment status is subject to review and may be suspended or revoked.",
+        "citations": [
+        {
+        "id": "E274 p2",
+        "quote": "Rs. 5,000/- per client, subject to maximum penalty of Rs. 1 lakh",
+        "doc": "doc_12",
+        "page": 2
+        },
+        {
+        "id": "E275 p2",
+        "quote": "The empanelment status of the Algo Provider shall be subject to review and may be suspended or revoked.",
+        "doc": "doc_12",
+        "page": 2
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The lawful method to deploy prebuilt vendor algorithms for retail clients requires hosting the algorithm on the broker's servers or cloud environment rather than at the client's end, with order messages originating directly from the broker's server; for retail clients trading via an empanelled vendor algorithm on the broker's infrastructure, no client static IP is required, as the static IP used is that of the trading member's server.",
+        "citations": [
+        {
+        "id": "E205 p46",
+        "quote": "All Retail Algorithms, including those provided by empanelled Algo providers should be hosted on brokers’ cloud servers/environment.",
+        "doc": "doc_11",
+        "page": 46
+        },
+        {
+        "id": "E100 p3",
+        "quote": "With reference to NSE circular NSE/INVG/67858 dated May 05, 2025, it would be the static IP of the Trading Member’s server.",
+        "doc": "doc_09",
+        "page": 3
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "To legally offer a prebuilt vendor algorithm to retail clients, the fintech vendor must be an empanelled Algo Provider with the Exchange, the trading member acts as principal while the algo provider acts as agent, and every algorithmic strategy must be registered with the Exchange through the broker to receive an Exchange-assigned unique Algo ID prior to offering it to clients.",
+        "citations": [
+        {
+        "id": "E44 p4",
+        "quote": "brokers shall be the principal while algo provider shall act as its agent, while using the API provided by the broker.",
+        "doc": "doc_05",
+        "page": 4
+        },
+        {
+        "id": "E22 p4",
+        "quote": "The empanelled algo providers shall register all their algos with the exchange and the stock exchanges shall assign a unique algo ID to each such algo.",
+        "doc": "doc_03",
+        "page": 4
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "If the prebuilt vendor algorithm is categorized as a Black Box algorithm (where the execution logic is undisclosed to the user and non-replicable), the Algo Provider must hold registration with SEBI as a Research Analyst (RA), maintain detailed research reports of generated trades, and submit fresh registration applications for any changes in algorithmic logic, as no modifications are permitted for registered Black Box algos.",
+        "citations": [
+        {
+        "id": "E41 p3",
+        "quote": "In all cases where there is a Black Box Algo, the ALGO provider needs to be registered as RA with SEBI.",
+        "doc": "doc_05",
+        "page": 3
+        },
+        {
+        "id": "E149 p19",
+        "quote": "No modification shall be allowed for registered Blackbox algos. Algo Provider shall be required to apply for fresh registration in case of any change in logic governing the algo’s",
+        "doc": "doc_05",
+        "page": 11
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "Under SEBI Circular SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/132 dated September 30, 2025, which controls over the earlier August 1, 2025 implementation date in SEBI Circular dated February 4, 2025, full compliance with the retail algo framework along with implementation standards and operational modalities became mandatorily applicable to all stock brokers effective April 1, 2026.",
+        "citations": [
+        {
+        "id": "E13 p2",
+        "quote": "algo framework specified in circular dated February 04, 2025 along with implementation standards and detailed operational modalities (issued by exchanges) will be applicable for all stock brokers.",
+        "doc": "doc_02",
+        "page": 2
+        }
+        ]
+    }
+    ],
+    "usage": {
+    "completion_tokens": 1547,
+    "prompt_tokens": 155370,
+    "total_tokens": 164155
+    }
+    },
+    {
+    "id": "S15",
+    "model": "gemini-3.8-flash",
+    "items": [
+    {
+        "type": "open_question",
+        "claim": "The regulatory documents do not specify any precise threshold, percentage, or quantitative limit for third-party module outsourcing before a client loses tech-savvy status or static IP eligibility. While NSE Circular NSE/INVG/67858 dated May 05, 2025 provides that 'tech savvy retail investors' includes clients who get algos developed through third parties or others, neither that circular nor subsequent circulars quantify allowable third-party coding. For specific determination on whether outsourcing a substantial module disqualifies a client, members must seek clarification from the National Stock Exchange of India Limited (NSE) Inspection Department (such as Central Help Desk at compliance_assistance@nse.co.in or Regional Inspection offices).",
+        "citations": [
+        {
+        "id": "E23",
+        "quote": "Tech savvy retail investors’ shall also include retail investors who get the Algos developed through third parties /others.",
+        "doc": "doc_03",
+        "page": 4
+        },
+        {
+        "id": "E277",
+        "quote": "In case of any clarifications, Members may contact our below offices:",
+        "doc": "doc_12",
+        "page": 3
+        }
+        ]
+    },
+    {
+        "type": "not_allowed",
+        "claim": "Under the later and governing circular, NSE Circular NSE/INSP/77559 effective November 20, 2026, Trading Members and Algo Providers are strictly prohibited from providing Static IP access to retail clients who do not meet the definition of 'Tech-savvy Retail Investors' developing their own algos using programming knowledge. Providing Static IPs under the guise of tech-savvy retail investors constitutes an impermissible violation; the lawful way to deploy non-tech-savvy retail algos is through exchange-empanelled Algo Providers or broker-provided solutions, which must be hosted on the Trading Member's server infrastructure rather than via client-side Static IPs.",
+        "citations": [
+        {
+        "id": "E271",
+        "quote": "The Static IP is intended only for ‘Tech-savvy Retail Investors’ who develop their own algos using programming knowledge",
+        "doc": "doc_12",
+        "page": 1
+        },
+        {
+        "id": "E276",
+        "quote": "Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail clients who do not fall under the category of ‘Tech-savvy Retail Investors’",
+        "doc": "doc_12",
+        "page": 2
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "Under NSE Circular NSE/INSP/77559 dated November 20, 2026, Trading Members registering any client as a 'Tech-Savvy Retail Client' must obtain a mandatory written undertaking from the client stating that they meet the SEBI definition of developing their own algos using programming knowledge, and affirming that they shall have no recourse to the Investor Grievance mechanism of the Exchange in the event of losses incurred on account of the algo logic used.",
+        "citations": [
+        {
+        "id": "E276",
+        "quote": "Trading Members who are registering such “Tech-Savvy Retail Client” shall take an undertaking from such clients that “such clients meet the requirements of the SEBI definition of ‘Tech-savvy’ Retail clients",
+        "doc": "doc_12",
+        "page": 2
+        }
+        ]
+    },
+    {
+        "type": "not_allowed",
+        "claim": "Trading Members are prohibited from onboarding or registering tech-savvy retail clients without securing the mandatory client undertaking. Failure to obtain the undertaking subjects the Trading Member to a fine of Rs. 5,000 per client up to a maximum penalty of Rs. 1 lakh for the first instance, followed by a 50% penalty escalation for the second instance, and a 100% escalation for the third instance and onwards, while non-compliant Algo Providers face review, suspension, or revocation of empanelment.",
+        "citations": [
+        {
+        "id": "E274",
+        "quote": "Rs. 5,000/- per client, subject to maximum penalty of Rs. 1 lakh",
+        "doc": "doc_12",
+        "page": 2
+        },
+        {
+        "id": "E275",
+        "quote": "The empanelment status of the Algo Provider shall be subject to review and may be suspended or revoked.",
+        "doc": "doc_12",
+        "page": 2
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "Where a client qualifies as a tech-savvy retail investor, the algo must be hosted using a Static IP at the client's end where the algo logic resides instead of the Trading Member's cloud server. A Static IP can only be mapped to one client at a time (unless shared across a verified family unit upon written request or 2FA validation), and clients are permitted to update their mapped Static IP address not more than once a calendar week, with additional changes permitted only via broker escalation under extenuating circumstances.",
+        "citations": [
+        {
+        "id": "E98",
+        "quote": "Tech Savvy client is required to host the Algo using a static IP at their end where Algo logic resides instead of hosting the Algo on Trading Member’s cloud server.",
+        "doc": "doc_12",
+        "page": 1
+        },
+        {
+        "id": "E18",
+        "quote": "Clients will have the ability to update their mapped static IP addresses as needed, but not more than once a calendar week.",
+        "doc": "doc_03",
+        "page": 2
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "If the tech-savvy client's order flow remains within the threshold of 10 orders per second (OPS) per exchange/segment, the algo is exempt from exchange registration; in such cases, the broker must execute it through a single predefined API key, transmitting Algo ID '99999' and setting the 13th digit of the 15-digit NNF ID to '0'. If order speed exceeds 10 OPS, the client algo must be formally registered with each exchange through the broker; furthermore, individual tech-savvy clients are specifically exempted from mandatory monthly mock trading sessions because algorithmic logic responsibility resides solely with the client.",
+        "citations": [
+        {
+        "id": "E60",
+        "quote": "members shall be required to send the value in the Algo ID field as “99999” in the order message and 13th digit of the 15 digit NNF ID as “0”.",
+        "doc": "doc_05",
+        "page": 10
+        },
+        {
+        "id": "E153",
+        "quote": "Further, Individual Tech savvy client is not required to participate in the monthly mock trading sessions as the responsibility of outcome (Profit/Loss) is with the Tach-savvy client itself",
+        "doc": "doc_11",
+        "page": 21
+        }
+        ]
+    }
+    ],
+    "usage": {
+    "completion_tokens": 1487,
+    "prompt_tokens": 155378,
+    "total_tokens": 164028
+    }
+    },
+    {
+    "id": "S19",
+    "model": "gemini-3.8-flash",
+    "items": [
+    {
+        "type": "plan",
+        "claim": "As of 9 December 2026, the Securities and Exchange Board of India (Research Analysts) Regulations, 2014, as amended upto 10 October 2026, controls over the Master Circular dated 6 February 2026 as the later statutory rule in force; under the proviso to Regulation 25(1)(vii), a research entity serving institutional investors is not mandated to maintain call recordings of communications with institutional clients.",
+        "citations": [
+        {
+        "id": "E313 p21",
+        "quote": "Provided that the requirement to maintain call recordings of communications with clients which are institutional investors shall not be mandatory.",
+        "doc": "doc_14",
+        "page": 21
+        },
+        {
+        "id": "E340 p38",
+        "quote": "10th October, 2026 by the Securities and Exchange Board of India (Research Analysts) (Amendment) Regulations, 2026",
+        "doc": "doc_14",
+        "page": 38
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "Although call recordings are not mandatory for communications with institutional clients, the research entity is still obligated to maintain records of communications, including emails, with all clients and prospective clients in the manner specified by SEBI.",
+        "citations": [
+        {
+        "id": "E313 p21",
+        "quote": "records of communication including emails, call recordings 49[***] with all clients including prospective clients in such manner as may be specified",
+        "doc": "doc_14",
+        "page": 21
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The research entity must maintain all communication and interaction records in either physical or electronic form and preserve them for a minimum statutory retention period of five years, ensuring electronic records are digitally signed where signature is required.",
+        "citations": [
+        {
+        "id": "E313 p21",
+        "quote": "All records shall be maintained either in physical or electronic form and preserved for a minimum period of five years:",
+        "doc": "doc_14",
+        "page": 21
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "In the event a dispute has been raised, the research entity must retain interaction records beyond the standard five-year retention period until the dispute is resolved, or until further intimation from SEBI if SEBI directs that specific records be preserved.",
+        "citations": [
+        {
+        "id": "E371 p18",
+        "quote": "in case where dispute has been raised, such records shall be kept till resolution of the dispute",
+        "doc": "doc_15",
+        "page": 18
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "The research entity's interaction records must encompass every conversation relating to its research services, commencing from the initial interaction with the client (including prospective clients prior to onboarding) and extending until research services are completed.",
+        "citations": [
+        {
+        "id": "E371 p18",
+        "quote": "Such records shall begin with first interaction with the client and shall continue till the completion of research services to the client.",
+        "doc": "doc_15",
+        "page": 18
+        }
+        ]
+    },
+    {
+        "type": "plan",
+        "claim": "For client communications where call recordings are omitted, the research entity must ensure interaction records are captured through alternative verifiable mediums such as email from registered email addresses, SMS, written physical records signed by the client, or other channels providing an accessible digital footprint.",
+        "citations": [
+        {
+        "id": "E512 p97",
+        "quote": "call recording is not required if the interaction with client is made through means such as email, etc. for which digital footprint is available.",
+        "doc": "doc_15",
+        "page": 97
+        },
+        {
+        "id": "E370 p17",
+        "quote": "RA shall maintain records of interactions, with all clients including prospective clients (prior to onboarding), where any conversation related to its services has taken place",
+        "doc": "doc_15",
+        "page": 17
+        }
+        ]
+    }
+    ],
+    "usage": {
+    "completion_tokens": 911,
+    "prompt_tokens": 155389,
+    "total_tokens": 162930
+    }
+    }
+    ]

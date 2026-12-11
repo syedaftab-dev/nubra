@@ -1,0 +1,499 @@
+[
+ {
+  "id": "S01",
+  "model": "gemini-3.5-flash-lite",
+  "items": [
+   {
+    "type": "plan",
+    "claim": "The stockbroker must act as the principal while the algo provider or fintech/vendor acts as its agent when providing algo trading through APIs.",
+    "citations": [
+     {
+      "id": "E2",
+      "quote": "For the purpose of provision of algo trading through APIs, brokers shall be the principal while any algo provider or fintech/vendor (hereinafter referred to as “Algo Provider”) shall act as its agent, while using the API provided by the broker.",
+      "doc": "doc_01",
+      "page": 2
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker must ensure that all algo orders originating or flowing through APIs are tagged with a unique identifier provided by the Stock Exchange.",
+    "citations": [
+     {
+      "id": "E2",
+      "quote": "All algo orders originating/flowing through Application Programming Interface (API) extended by brokers to algo providers, shall be tagged with a unique identifier provided by Stock Exchange.",
+      "doc": "doc_01",
+      "page": 2
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "Algos developed by tech-savvy retail investors themselves must be registered with the Exchange through their broker only if they cross the specified order per second threshold.",
+    "citations": [
+     {
+      "id": "E3",
+      "quote": "Algos developed by tech-savvy retail investors themselves, using programming knowledge, shall also be registered with the Exchange, through their broker, only if they cross the specified order per second threshold",
+      "doc": "doc_01",
+      "page": 2
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "Registered client algos are permitted to be used by such retail investors only for their family (self, spouse, dependent children, and dependent parents) and not for other investors.",
+    "citations": [
+     {
+      "id": "E3",
+      "quote": "Further, the same registered Algo shall be permitted to be used by such retail investors for their family (but not for other investors). ‘Family’ for this purpose would mean self, spouse, dependent children and dependent parents.",
+      "doc": "doc_01",
+      "page": 2
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker must have systems and procedures in place to detect, identify, and categorize all orders above the specified threshold as algo orders.",
+    "citations": [
+     {
+      "id": "E4",
+      "quote": "Brokers shall: ensure that they have systems and procedures in place to detect/identify and categorize all orders above the specified threshold as algo orders;",
+      "doc": "doc_01",
+      "page": 3
+     }
+    ]
+   },
+   {
+    "type": "not_allowed",
+    "claim": "The broker must not permit open APIs and must allow access only through a unique vendor client specific API key and static IP whitelisted by the broker.",
+    "citations": [
+     {
+      "id": "E4",
+      "quote": "not permit open APIs and allow access only through a unique vendor client specific API key and static IP whitelisted by the broker to ensure identification and traceability of the algo provider and the end user (i.e. investor);",
+      "doc": "doc_01",
+      "page": 3
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker must use OAuth (Open Authentication) based authentication only and discontinue all other authentication mechanisms, while authenticating access to API through two-factor authentication.",
+    "citations": [
+     {
+      "id": "E4",
+      "quote": "have OAuth (Open Authentication) based authentication only and all other authentication mechanisms shall be discontinued; authenticate access to API through two factor authentication;"
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker must deal only with empaneled algo providers and handle all related complaints, as such algo providers are agents of the broker.",
+    "citations": [
+     {
+      "id": "E4",
+      "quote": "deal with empaneled algo providers only and handle all related complaints, as such algo providers are agents of such broker.",
+      "doc": "doc_01",
+      "page": 3
+     }
+    ]
+   },
+   {
+    "type": "approval",
+    "claim": "The facility of algo trading shall be provided by the broker only after obtaining requisite permission of the stock exchange for each algo.",
+    "citations": [
+     {
+      "id": "E4",
+      "quote": "The facility of algo trading shall be provided by the broker only after obtaining requisite permission of the stock exchange for each algo.",
+      "doc": "doc_01",
+      "page": 3
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker must seek approval from the Exchange for any modification or change to approved algos.",
+    "citations": [
+     {
+      "id": "E4",
+      "quote": "the broker shall seek approval from the Exchange for any modification or change to the approved algos.",
+      "doc": "doc_01",
+      "page": 3
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker shall be solely responsible for handling investor grievances related to algo trading and monitoring APIs for prohibited activities.",
+    "citations": [
+     {
+      "id": "E5",
+      "quote": "Brokers shall be solely responsible for handling investor grievances related to algo trading and the monitoring of APIs for prohibited activities.",
+      "doc": "doc_01",
+      "page": 3
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "Before onboarding an empaneled algo provider on its platform, the broker must perform necessary due diligence, ensuring the provider is not involved in misconduct or violations of securities laws, and immediately report violations to the Exchange.",
+    "citations": [
+     {
+      "id": "E6",
+      "quote": "Before onboarding an empaneled algo provider on its platform, the broker shall also do the necessary due diligence.",
+      "doc": "doc_01",
+      "page": 4
+     },
+     {
+      "id": "E208",
+      "quote": "Before onboarding an empanelled algo provider/vendor on its platform, the broker shall also do the necessary due diligence and ensure that the algo provider/vendor is not involved in any misconduct or violation of securities laws. The broker must immediately report instances of such violations to the respective Exchange (s)",
+      "doc": "doc_11",
+      "page": 47
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "Brokers and algo providers may share subscription charges and brokerage collected from the client, provided prominent and complete disclosures of all charges are made and the arrangement does not result in a conflict of interest.",
+    "citations": [
+     {
+      "id": "E6",
+      "quote": "Algo providers and brokers may share the subscription charges and brokerage collected from the client. However, prominent and complete disclosures of all the charges shall be made to the client. The broker shall also ensure that such arrangements do not result in any conflict of interest.",
+      "doc": "doc_01",
+      "page": 4
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "Clients must mandatorily provide the stockbroker with a static IP address(es) mapped to the API keys from which they connect to the broker's trading platform via API.",
+    "citations": [
+     {
+      "id": "E19",
+      "quote": "Stockbrokers may provide their clients with API access to their trading systems. To gain access, clients must mandatorily provide the stockbroker with a static IP address(es) which will be mapped to the API Keys from which they will connect to the broker’s trading platform via API.",
+      "doc": "doc_03",
+      "page": 2
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "When clients take multiple API keys, non-registered algos must be run through only one of the predefined API keys, while other API keys can be used only for registered algos.",
+    "citations": [
+     {
+      "id": "E17",
+      "quote": "When the clients have taken multiple API keys, the broker will ensure that non-registered algos are run only through one of the predefined API keys. Other API keys can be used only for registered algos."
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "All API sessions must be compulsorily logged out every day before the start of the next trading day.",
+    "citations": [
+     {
+      "id": "E17",
+      "quote": "All API sessions shall be compulsorily logged out every day before the start of the next trading day.",
+      "doc": "doc_03",
+      "page": 2
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "All retail algorithms, including those provided by empanelled algo providers, must be hosted on brokers' servers/cloud environments (except for tech-savvy clients who host the algo using a static IP at their end where the algo logic resides).",
+    "citations": [
+     {
+      "id": "E26",
+      "quote": "All Retail Algorithms, including those provided by empanelled Algo providers should be hosted on brokers servers."
+     },
+     {
+      "id": "E205",
+      "quote": "All Retail Algorithms, including those provided by empanelled Algo providers should be hosted on brokers’ cloud servers/environment.",
+      "doc": "doc_11",
+      "page": 46
+     },
+     {
+      "id": "E98",
+      "quote": "However, Tech Savvy client is required to host the Algo using a static IP at their end where Algo logic resides instead of hosting the Algo on Trading Member’s cloud server."
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The trading member must ensure a sound audit trail for all API orders and trades, be able to provide identification of actual user-id for all such orders and trades, and retain audit trail data for at least 5 years.",
+    "citations": [
+     {
+      "id": "E25",
+      "quote": "The broker should ensure sound audit trail for all IBT / STWT / Client API / Vendor API orders and trades and be able to provide identification of actual user and user-id for all such orders and trades. The audit trail data should be available for at least 5 years.",
+      "doc": "doc_03",
+      "page": 5
+     }
+    ]
+   },
+   {
+    "type": "not_allowed",
+    "claim": "Trading members providing API/Algo Provider facilities for routing client orders are not allowed to cross trades of their clients with each other and must offer all orders to the market for matching.",
+    "citations": [
+     {
+      "id": "E62",
+      "quote": "Trading members providing API /Algo Provider facility for routing client orders shall not be allowed to cross trades of their clients with each other. All orders must be offered to the market for matching.",
+      "doc": "doc_05",
+      "page": 11
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker's server routing API/Algo Provider orders to the exchange trading system must be located in India.",
+    "citations": [
+     {
+      "id": "E62",
+      "quote": "The broker’s server routing API /Algo Provider orders to the exchange trading system shall be located in India.",
+      "doc": "doc_05",
+      "page": 11
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker must ensure that API/Algo Provider systems do not permit clients to place orders for order types and/or contracts/securities restricted by the Exchange/SEBI.",
+    "citations": [
+     {
+      "id": "E63",
+      "quote": "The trading member should ensure that their API’s /Algo Provider’s do not permit clients to place orders for order types and/or contract/securities which are restricted by the Exchange / SEBI from time to time .",
+      "doc": "doc_05",
+      "page": 11
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "A systems audit of the API systems and software must be periodically carried out by the broker as specified by the exchange, and a certificate submitted to the exchange.",
+    "citations": [
+     {
+      "id": "E66",
+      "quote": "A systems audit of the API /Algo Provider systems and software shall be periodically carried out by the broker as specified by the exchange and certificate in this regard shall be submitted to the exchange."
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker must provide the Terms and Conditions document (Annexure 11) to the client for availing the API/Algo Provider facility.",
+    "citations": [
+     {
+      "id": "E66",
+      "quote": "The “Terms and Conditions” shall be provided to the client for availing the API /Algo Provider facility as per format attached Annexure 9.",
+      "doc": "doc_05",
+      "page": 12
+     },
+     {
+      "id": "E205",
+      "quote": "The “Terms and Conditions” shall be provided to the client for availing the API /Algo Provider facility as per format attached Annexure 11.",
+      "doc": "doc_11",
+      "page": 46
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The broker must ensure that trading limits, exposure limits, and position limits are set for all API clients based on risk assessment and available margins, setup only by persons authorized by the risk/compliance manager.",
+    "citations": [
+     {
+      "id": "E70",
+      "quote": "The broker shall ensure that trading limits/ exposure limits/ position limits are set for all API clients based on risk assessment, and available margins of the client. The broker system shall have appropriate authority levels to ensure that the limits can be set up only by persons authorized by the risk / compliance manager."
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "All orders received from API must be routed through electronic/automated risk management systems of the broker to validate risk parameters (Quantity Limits, Price Range Checks, Order Value, etc.) before release to the Exchange.",
+    "citations": [
+     {
+      "id": "E70",
+      "quote": "The broker shall ensure that all orders received from API are routed through electronic/automated risk management systems of the broker to carry out appropriate validations of all risk parameters including Quantity Limits, Price Range Checks, Order Value etc. before the orders are released to the Exchange.",
+      "doc": "doc_05",
+      "page": 14
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "Trading members desirous of providing services through an Algo Provider or API must fulfill the Base Minimum Capital (BMC) requirement for Category 4 ('All trading members/ Brokers with Algo').",
+    "citations": [
+     {
+      "id": "E60",
+      "quote": "Note: Members desirous of providing Services through Algo Provider or API shall be required to fulfil the BMC requirement as applicable for Category 4 – “All trading members/ Brokers with Algo”"
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "When registering a 'Tech-Savvy Retail Client', the Trading Member must take an undertaking that the client meets the SEBI definition of a tech-savvy retail client (developing own algos using programming knowledge) and has no recourse to the Investor Grievance mechanism of the Exchange for losses incurred on account of algo logic.",
+    "citations": [
+     {
+      "id": "E276",
+      "quote": "Trading Members who are registering such “Tech-Savvy Retail Client” shall take an undertaking from such clients that “such clients meet the requirements of the SEBI definition of ‘Tech-savvy’ Retail clients i.e. they are Retail clients who develop their own algos using programming knowledge.”",
+      "doc": "doc_12",
+      "page": 2
+     },
+     {
+      "id": "E276",
+      "quote": "The undertaking shall further state that “As a “Tech Savvy Client” since we are developing our own algos using programming knowledge, we shall have no recourse to the Investor Grievance mechanism of the Exchange in the event of losses incurred on account of the logic of Algo used.”",
+      "doc": "doc_12",
+      "page": 2
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "completion_tokens": 3602,
+   "prompt_tokens": 155222,
+   "total_tokens": 158824
+  }
+ },
+ {
+  "id": "S05",
+  "model": "gemini-3.5-flash-lite",
+  "items": [
+   {
+    "type": "plan",
+    "claim": "A research analyst with a maximum of 200 clients on any day in the previous financial year must maintain a deposit of Rs. 2 lakhs.",
+    "citations": [
+     {
+      "id": "E350",
+      "quote": "151 to 300 clients | ₹ 2 lakh",
+      "doc": "doc_15",
+      "page": 7
+     },
+     {
+      "id": "E351",
+      "quote": "b. The deposit shall be marked as lien in favour of Research Analyst Administration and Supervisory body (RAASB), in the manner and form as may be specified by RAASB.",
+      "doc": "doc_15",
+      "page": 7
+     },
+     {
+      "id": "E349",
+      "quote": "a. As per Regulation 8 of the RA Regulations, a research analyst shall maintain a deposit of such sum, as specified by SEBI from time to time. In this regard, it is specified that an RA shall maintain the deposit in the form of units of liquid mutual fund or an overnight mutual fund or as a deposit maintained with a scheduled bank.",
+      "doc": "doc_15",
+      "page": 7
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "completion_tokens": 206,
+   "prompt_tokens": 155231,
+   "total_tokens": 155437
+  }
+ },
+ {
+  "id": "S10",
+  "model": "gemini-3.5-flash-lite",
+  "items": [
+   {
+    "type": "not_allowed",
+    "claim": "Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail clients who do not fall under the category of 'Tech-savvy Retail Investors' for Algorithmic Trading.",
+    "citations": [
+     {
+      "id": "E276",
+      "quote": "Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail clients who do not fall under the category of ‘Tech-savvy Retail Investors’ for Algorithmic Trading.",
+      "doc": "doc_12",
+      "page": 2
+     }
+    ]
+   },
+   {
+    "type": "plan",
+    "claim": "The Static IP is intended only for 'Tech-savvy Retail Investors' who develop their own algos using programming knowledge.",
+    "citations": [
+     {
+      "id": "E271",
+      "quote": "The Static IP is intended only for ‘Tech-savvy Retail Investors’ who develop their own algos using programming knowledge",
+      "doc": "doc_12",
+      "page": 1
+     }
+    ]
+   },
+   {
+    "type": "not_allowed",
+    "claim": "Classifying ordinary subscribers buying a prebuilt vendor algo as tech-savvy to supply client static IP access violates SEBI and Exchange guidelines.",
+    "citations": [
+     {
+      "id": "E271",
+      "quote": "The exchange has also noted that some Algo Providers are providing Static IPs to retail clients, under the guise of them being ‘Tech-savvy’ retail clients, which is in violation with SEBI/Exchange guidelines issued for Safer participation of Retail investors in Algorithmic trading.",
+      "doc": "doc_12",
+      "page": 1
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "completion_tokens": 381,
+   "prompt_tokens": 155230,
+   "prompt_tokens_details": {
+    "cached_tokens": 147359
+   },
+   "total_tokens": 155611
+  }
+ },
+ {
+  "id": "S15",
+  "model": "gemini-3.5-flash-lite",
+  "items": [
+   {
+    "type": "open_question",
+    "claim": "The provided passages do not specify a precise percentage or quantitative level of third-party coding outsourcing that causes a retail programmer to lose tech-savvy static-IP eligibility; they only state that tech-savvy retail investors develop their own algos using programming knowledge, and include retail investors who get algos developed through third parties/others.",
+    "citations": [
+     {
+      "id": "E3",
+      "quote": "Algos developed by tech-savvy retail investors themselves, using programming knowledge, shall also be registered with the Exchange, through their broker, only if they cross the specified order per second threshold",
+      "doc": "doc_01",
+      "page": 2
+     },
+     {
+      "id": "E23",
+      "quote": "Tech savvy retail investors’ shall also include retail investors who get the Algos developed through third parties /others.",
+      "doc": "doc_03",
+      "page": 4
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "completion_tokens": 212,
+   "prompt_tokens": 155238,
+   "total_tokens": 155450
+  }
+ },
+ {
+  "id": "S19",
+  "model": "gemini-3.5-flash-lite",
+  "items": [
+   {
+    "type": "plan",
+    "claim": "Research entities and analysts must maintain records of communications including emails and call recordings with all clients including prospective clients, but the requirement to maintain call recordings of communications with clients which are institutional investors is not mandatory.",
+    "citations": [
+     {
+      "id": "E313",
+      "quote": "records of communications including emails, call recordings with all clients including prospective clients in such manner as may be specified: Provided that the requirement to maintain call recordings of communications with clients which are institutional investors shall not be mandatory."
+     },
+     {
+      "id": "E351",
+      "quote": "HO/38/12/11(1)2025-MIRSD-POD/I/4360/2026"
+     },
+     {
+      "id": "E512",
+      "quote": "the requirement of maintenance of records of interactions with clients such as call recordings, emails, etc. is applicable for fee-paying as well as non-fee paying clients... Provided that the requirement to maintain call recordings of communications with clients which are institutional investors shall not be mandatory."
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "completion_tokens": 283,
+   "prompt_tokens": 155249,
+   "prompt_tokens_details": {
+    "cached_tokens": 147359
+   },
+   "total_tokens": 155532
+  }
+ }
+]

@@ -11,7 +11,7 @@ The first command checks configuration without network calls. The second verifie
 
 ## Provider verification
 
-Account metadata was checked on December 10, 2026. An authenticated catalog response establishes visibility for a model. Billing status, actual account limits, and response behavior require separate checks.
+The provider probe table and synthetic observations below are historical records from December 10, 2026. A model catalog establishes model visibility, not successful generation, actual account limits, or answer quality. The account owner has since confirmed that configured accounts are intended to use free tiers; no paid billing is authorized.
 
 | Provider | Base URL and verified metadata | Completion policy |
 | --- | --- | --- |
@@ -33,6 +33,10 @@ The OpenRouter model catalog lists temperature and `max_tokens` support for the 
 | `google/gemma-4-31b-it:free` | HTTP 429 | Unknown | 172 ms | 0 accounted on rejection |
 
 These are synthetic observations. Flint passed with a 64-token cap, and the later HTTP 200 probes used a 128-token cap. Invoiced charges were not queried. `config/pipeline.yaml` uses the verified Flint route for the development defaults. The fixed judge therefore shares the planner model. Configure a separately verified judge to make the evaluation independent. A future `config/selected.yaml` can override eligible stage defaults under `stages`. It cannot replace the fixed judge. No selected configuration has been generated.
+
+## Later full-context planner check
+
+On December 11, 2026, the configured `gemini-3.8-flash` planner was called once for S01 with a 32,768-token output cap and high reasoning effort. The provider returned HTTP 503 (`UNAVAILABLE`, high demand) before returning generated content or usage. The gateway did not retry the planner call. No verifier or judge ran, no case completed, and no real-model quality score is available. The saved run record classifies usage as unknown rather than assuming zero provider-side consumption; the configured route has a zero tariff and no paid billing was enabled. This is a failed provider attempt, not a successful answer or measured model result.
 
 ## Accounting assumptions
 

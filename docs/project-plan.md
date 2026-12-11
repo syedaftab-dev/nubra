@@ -9,10 +9,10 @@ Submission is due **Sunday, December 13, 2026**, at the time and in the timezone
 | Tier | Delivery scope |
 | --- | --- |
 | Tier 1 | Cited end-to-end pipeline and both HTTPX adapter contracts. Redis global ledger and sliding-window RPM/TPM with multi-worker mock audits. Fixed-judge evaluation and budget-capped optimizer-lite. REST API, sync and async SDK, Compose, README, and a two-page PDF. |
-| Tier 2 | Worker-crash expiry and Redis-restart integration tests, analyzer corpus map, optimizer skip candidates, and daily quotas where free-tier caps require them. |
+| Tier 2 | Dedicated worker-crash expiry and Redis-restart integration tests, analyzer corpus map, and optimizer skip candidates, only if Tier 1 is green by Saturday evening. |
 | Tier 3 | FlashRank, `/metrics`, shared cooldown machinery, optimizer diversity candidates, and GitHub Actions. These features are outside this submission. |
 
-Drop Tier 2 entirely if Tier 1 is not green by **Saturday evening, December 12**. Tier 1 requires a working end-to-end plan, measured evaluation and optimizer artifacts, at least 25 overlapping multi-worker mock requests with audited budget and quota behavior, tested API and SDK contracts, and reproducible submission materials. Reserve Sunday for mandatory fixes, verification, and submission.
+Drop Tier 2 entirely if Tier 1 is not green by **Saturday evening, December 12**. Tier 1 requires a working end-to-end plan, measured evaluation and optimizer artifacts, at least 25 overlapping multi-worker mock requests with audited budget and quota behavior, tested API and SDK contracts, and reproducible submission materials. Reserve Sunday for mandatory fixes, verification, and submission. Advanced daily quotas, provider reset policies, and shared cooldown machinery are deferred; do not make them prerequisites for submission.
 
 ## Approved stack
 
@@ -38,7 +38,7 @@ These criteria apply to the completed system. Quality and performance numbers ar
 - Extract documents with page anchors and preserve original and normalized text. Use stable document and chunk IDs, source hashes, and a versioned index manifest.
 - Store chunk metadata and named dense and BM25 sparse vectors in Qdrant. Compute dense embeddings locally with FastEmbed and fuse rankings through Qdrant's hybrid Query API with Reciprocal Rank Fusion.
 - Represent manually verified amendment relationships as whole-document supersession, partial amendment, or clarification. Anchor each relationship to source pages and record affected sections where applicable. Document recency alone is insufficient evidence of supersession.
-- Accept the retrieval engine when it can trace results to stable source anchors, expand verified amendment relationships according to scope, and reach independent recall@10 of at least 0.80 before LLM tuning.
+- Require stable source anchors and scope-aware expansion of reviewed amendment relationships. Track independent retrieval recall@10 as an engineering diagnostic; it is not an assignment submission gate.
 
 ### Compliance pipeline and citations
 
@@ -64,9 +64,10 @@ These criteria apply to the completed system. Quality and performance numbers ar
 | --- | --- |
 | Quality | ≥ 0.80 |
 | Final hallucination rate | ≤ 0.05 |
-| Retrieval recall@10 | ≥ 0.80 |
 | Valid response schemas | 100% |
 | Successful full-set evaluation requests | 100% |
+
+Retrieval recall@10 remains a retrieval diagnostic, not a submission quality gate. The original assignment's acceptance checklist governs submission.
 
 ### Optimizer-lite
 
