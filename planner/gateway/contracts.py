@@ -183,6 +183,7 @@ class LLMRequest(BaseModel):
     temperature: float | None = Field(default=None, ge=0, le=2, allow_inf_nan=False)
     deadline: float = Field(gt=0, allow_inf_nan=False)
     context: RequestContext = Field(repr=False)
+    single_attempt: bool = False
 
 
 class LLMResponse(BaseModel):

@@ -1,0 +1,218 @@
+"""Opt-in full-corpus planning, with durable calls and bounded verification packets."""
+
+import asyncio
+import json
+import re
+from hashlib import sha256
+from pathlib import Path
+
+from planner.amendments import INACTIVE_STATUSES
+from planner.analyzer import ScenarioAnalysis
+from planner.gateway import Message, ModelGateway
+from planner.gateway.contracts import GatewayError, LLMResponse
+from planner.knowledge import Evidence
+from planner.pipeline import EvidenceContext, PipelineState
+
+
+async def full_context_state(state, gateway, retriever, resolver, as_of):
+    # All evidence is supplied, so no query-decomposition inference is needed.
+    # Preserve the typed coverage contract with a single scenario element.
+    analysis = ScenarioAnalysis.model_validate(
+        {
+            "elements": [
+                {
+                    "id": "e1",
+                    "concern": state["scenario"][:240],
+                    "queries": [state["scenario"][:120]],
+                }
+            ]
+        }
+    )
+    hits, offset = [], None
+    while True:
+        points, offset = await retriever.client.scroll(
+            retriever.collection, limit=128, offset=offset, with_payload=True, with_vectors=False
+        )
+        for point in points:
+            hit = Evidence.model_validate(point.payload)
+            if (
+                hit.content_type not in {"footnote_history", "revision_marked"}
+                and hit.regulatory_status != "non_operative"
+                and hit.document_status not in {"superseded_version", "historical_version"}
+                and resolver.annotate(hit, as_of=as_of).status not in INACTIVE_STATUSES
+            ):
+                hits.append(hit)
+        if offset is None:
+            break
+    hits.sort(key=lambda hit: (hit.document_id, hit.page, hit.chunk_id))
+    return PipelineState(
+        state["scenario"],
+        state["context"],
+        state["deadline"],
+        analysis,
+        EvidenceContext(
+            tuple(hits), {e.id: tuple(h.chunk_id for h in hits) for e in analysis.elements}
+        ),
+        state.get("optimization", False),
+        None,
+        True,
+    )
+
+
+def bind_aliases(draft, resolved, aliases):
+    reverse = {
+        alias: item for item in resolved.chunks if (alias := aliases.get(item.evidence.chunk_id))
+    }
+    updates = {}
+    for collection in ("plan", "not_allowed", "open_questions"):
+        items = []
+        for item in getattr(draft, collection):
+            citations = []
+            for citation in item.citations:
+                match = re.fullmatch(r"(E[1-9]\d*)(?:\s+p(\d+))?", citation.evidence_id.strip())
+                entry = reverse.get(match[1]) if match else None
+                # A wrong page suffix remains unknown and cannot fabricate metadata.
+                if entry and (match[2] is None or int(match[2]) == entry.evidence.page):
+                    citation = citation.model_copy(update={"evidence_id": entry.evidence.chunk_id})
+                citations.append(citation)
+            items.append(item.model_copy(update={"citations": tuple(citations)}))
+        updates[collection] = tuple(items)
+    return draft.model_copy(update=updates)
+
+
+class FullContextGateway(ModelGateway):
+    def __init__(self, *args, cache: Path, spacing_redis=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.spacing_redis = spacing_redis
+        self.cache_path = cache
+        cache.mkdir(parents=True, exist_ok=True)
+        self._client.event_hooks["response"].append(self._save_wire_response)
+        self.current_case = None
+
+    async def _save_wire_response(self, response):
+        await response.aread()
+        identity = sha256(response.request.content).hexdigest()
+        text = response.text
+        for model in self.registry.models.values():
+            text = text.replace(model.credential.get_secret_value(), "[REDACTED]")
+        path = self.cache_path / f"{identity}.wire.json"
+        path.write_text(
+            json.dumps(
+                {"case_id": self.current_case, "status": response.status_code, "body": text}
+            ),
+            encoding="utf-8",
+        )
+
+    async def _cached(self, request, schema):
+        fingerprint = sha256(
+            json.dumps(
+                [
+                    request.model_id,
+                    self.registry.models[request.model_id].config.model_dump(mode="json"),
+                    [m.model_dump() for m in request.messages],
+                    schema.model_json_schema(),
+                    request.max_output_tokens,
+                ],
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+        path = self.cache_path / f"{fingerprint}.json"
+        if path.exists():
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            return schema.model_validate(saved["result"]), LLMResponse.model_validate(
+                saved["response"]
+            )
+        marker = path.with_suffix(".started")
+        try:
+            with marker.open("x") as stream:
+                stream.write(request.stage)
+        except FileExistsError:
+            # A previous process may have dispatched. Never repeat an ambiguous call.
+            raise GatewayError("invalid_request") from None
+        if request.stage == "planner":
+            redis = self.spacing_redis
+            if redis is None:
+                raise GatewayError("accounting_unavailable")
+            script = """
+            local t=redis.call('TIME')
+            local now=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000)
+            local previous=tonumber(redis.call('GET',KEYS[1]) or '0')
+            if now-previous < 65000 then return 65000-(now-previous) end
+            redis.call('SET',KEYS[1],now)
+            return 0
+            """
+            while wait := await redis.eval(script, 1, "nubra:full-context:planner-spacing"):
+                self._remaining(request.deadline)
+                await asyncio.sleep(min(wait / 1000, 30))
+        before = len(request.context.attempts)
+        result, response = await super().generate_json_with_response(
+            request.model_copy(update={"single_attempt": True}),
+            schema,
+            optimization=True,
+            fallback=(),
+        )
+        content = {
+            "stage": request.stage,
+            "model": request.model_id,
+            "messages": [message.model_dump() for message in request.messages],
+            "result": result.model_dump(mode="json"),
+            "response": response.model_dump(mode="json"),
+            "attempts": [a.model_dump(mode="json") for a in request.context.attempts[before:]],
+        }
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(path)
+        return result, response
+
+    def _fits(self, request, schema):
+        schema_message = Message(
+            role="system",
+            content="Return one JSON value matching this JSON Schema. Return JSON only.\n"
+            + json.dumps(schema.model_json_schema(), ensure_ascii=False, allow_nan=False),
+        )
+        prepared = self._prepare(
+            request.model_copy(update={"messages": (schema_message, *request.messages)}),
+            request.model_id,
+        )
+        return (
+            prepared.input_tokens + prepared.output_tokens
+            <= prepared.model.limits.tokens_per_minute
+        )
+
+    async def generate_json_with_response(self, request, schema, **kwargs):
+        if request.stage == "repair":
+            raise GatewayError("invalid_request")
+        if request.stage != "verifier" or self._fits(request, schema):
+            if not self._fits(request, schema):
+                raise GatewayError("rate_limited")
+            return await self._cached(request, schema)
+        data = json.loads(request.messages[-1].content)
+        results = {"claims": [], "gaps": []}
+        response = None
+        for kind in results:
+            for row in data[kind]:
+                ids = (
+                    {c["evidence_id"] for c in row["citations"]}
+                    if kind == "claims"
+                    else set(row["evidence_ids"])
+                )
+                packet = {
+                    **data,
+                    "claims": [],
+                    "gaps": [],
+                    kind: [row],
+                    "evidence": [e for e in data["evidence"] if e["id"] in ids],
+                }
+                part = request.model_copy(
+                    update={
+                        "messages": (
+                            *request.messages[:-1],
+                            Message(role="user", content=json.dumps(packet, separators=(",", ":"))),
+                        )
+                    }
+                )
+                if not self._fits(part, schema):
+                    raise GatewayError("rate_limited")
+                result, response = await self._cached(part, schema)
+                results[kind].extend(getattr(result, kind))
+        return schema.model_validate(results), response

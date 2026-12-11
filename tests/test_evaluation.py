@@ -158,8 +158,10 @@ async def test_fixed_batched_judge_keeps_rubric_out_of_workflow_and_reports_erro
         )
     )
     calls = []
+    checkpoints = []
 
     def respond(request):
+        assert [stage for stage, _ in checkpoints] == ["answer"]
         messages = json.loads(request.content)["messages"]
         payload = json.loads(messages[-1]["content"])
         calls.append(payload)
@@ -181,7 +183,14 @@ async def test_fixed_batched_judge_keeps_rubric_out_of_workflow_and_reports_erro
         )
 
     async with mock_gateway(respond, context_window=32768) as gateway:
-        row = await evaluate_case(SimpleNamespace(graph=graph, gateway=gateway), Settings(), case())
+        row = await evaluate_case(
+            SimpleNamespace(graph=graph, gateway=gateway),
+            Settings(),
+            case(),
+            checkpoint=lambda stage, value: checkpoints.append((stage, value)),
+        )
+    assert [stage for stage, _ in checkpoints] == ["answer", "judge"]
+    assert checkpoints[0][1]["answer"]["plan"]
     assert len(calls) == 1 and [attempt["stage"] for attempt in row["attempts"]] == ["judge"]
     runner_input = graph.ainvoke.await_args.args[0]
     assert runner_input["optimization"] is True and "rubric" not in runner_input

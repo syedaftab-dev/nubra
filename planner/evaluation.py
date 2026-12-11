@@ -244,6 +244,7 @@ async def evaluate_case(
     case: Scenario,
     *,
     observe: Callable[[WorkflowState, Judgment, list[AnswerItem]], dict] | None = None,
+    checkpoint: Callable[[str, dict], None] | None = None,
 ) -> dict:
     context = RequestContext(RequestBudget(settings.max_cost_per_request_usd))
     started = monotonic()
@@ -272,6 +273,18 @@ async def evaluate_case(
             result = state["result"]
             answer = assemble_response(result, context, latency_ms=elapsed)
             PlanResponse.model_validate_json(answer.model_dump_json(), strict=True)
+            if checkpoint is not None:
+                checkpoint(
+                    "answer",
+                    {
+                        "draft": state["draft"].model_dump(mode="json"),
+                        "answer": answer.model_dump(mode="json"),
+                        "validation_issues": [vars(issue) for issue in result.validation_issues],
+                        "attempts": [
+                            attempt.model_dump(mode="json") for attempt in context.attempts
+                        ],
+                    },
+                )
             row["schema_valid"] = True
             initial = {item.evidence.chunk_id: item for item in state["resolved"].chunks}
             raw = answer_items("raw", state["draft"], initial)
@@ -299,6 +312,8 @@ async def evaluate_case(
             if request is None:
                 raise GatewayError("missing_model")
             judgment = await runtime.gateway.generate_json(request, Judgment, optimization=True)
+            if checkpoint is not None:
+                checkpoint("judge", judgment.model_dump(mode="json"))
             row.update(score(case, raw, final, judgment))
             if observe is not None:
                 row.update(observe(state, judgment, raw))

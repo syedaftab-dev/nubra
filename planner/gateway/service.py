@@ -168,7 +168,7 @@ class ModelGateway:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Callable[[float, float], float] = uniform,
     ) -> None:
-        if not 0 <= retries_per_model <= 3 or not 0 < attempt_timeout_s <= 120:
+        if not 0 <= retries_per_model <= 3 or not 0 < attempt_timeout_s <= 1200:
             raise ValueError("invalid attempt bounds")
         if transport is not None and not isinstance(transport, httpx.MockTransport):
             raise ValueError("injected transport must be a MockTransport")
@@ -495,6 +495,8 @@ class ModelGateway:
                     ), result
                 except GatewayError as error:
                     last_error = error
+                    if request.single_attempt:
+                        raise
                     if error.code in {
                         "accounting_unavailable",
                         "estimation_violation",

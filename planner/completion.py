@@ -195,7 +195,7 @@ async def _repair(
         )
         if supplied[key].status not in INACTIVE_STATUSES
     )
-    if not targets or not keys or not state.context.claim_repair():
+    if state.full_context or not targets or not keys or not state.context.claim_repair():
         return ()
     visible = {key: supplied[key] for key in keys}
     request = gateway.request_for(

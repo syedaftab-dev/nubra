@@ -1,0 +1,17 @@
+stages:
+  analyzer:
+    model: groq-verifier
+    max_output_tokens: 700
+    fallback: []
+  planner:
+    model: gemini-planner
+    max_output_tokens: 32768
+    fallback: []
+  verifier:
+    model: groq-verifier
+    max_output_tokens: 700
+    fallback: []
+  judge:
+    model: groq-judge
+    max_output_tokens: 900
+    fallback: []

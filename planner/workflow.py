@@ -34,6 +34,14 @@ def compile_workflow(
     sparse = settings.retrieval_profile == "sparse_page_diverse"
 
     async def retrieve(state: WorkflowState) -> dict[str, PipelineState]:
+        if settings.planner_mode == "full_context":
+            from planner.full_context import full_context_state
+
+            return {
+                "pipeline": await full_context_state(
+                    state, gateway, retriever, resolver, settings.as_of_date
+                )
+            }
         return {
             "pipeline": await analyze_and_retrieve(
                 state["scenario"],

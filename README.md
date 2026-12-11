@@ -1,5 +1,32 @@
 # Nubra Compliance Planner
 
+The opt-in `PLANNER_MODE=full_context` path supplies every eligible current chunk
+to one planner call, keeping the normal `retrieval` default available. Configure
+`MODEL_REGISTRY_PATH=config/models-full-context.yaml` and
+`MODEL_PIPELINE_PATH=config/pipeline-full-context.yaml`, use a long
+`REQUEST_DEADLINE_S` (the bounded demo uses 7200 seconds), and retain the existing
+live-processing and free-account safeguards. Only this mode bypasses evidence
+chunk/token caps. It retains amendment annotation and citation validation.
+It uses short passage IDs, disables repair inference, and enforces a Redis-backed
+65-second planner spacing gate. Successful calls are persisted under
+`FULL_CONTEXT_CACHE`; ambiguous/failed started calls are blocked from automatic
+repetition. Do not delete those markers without checking whether dispatch occurred.
+
+`python -m scripts.full_context_demo --phase wiring` performs a synthetic
+Flash-Lite format check; `--phase one` selects only S01 for the full-context
+planner and fixed Groq evaluation path. Use the existing Compose network,
+mounted optimization dataset, model cache and reachable Redis/Qdrant. No holdout
+or gold key points are planner inputs. Local-only diagnostics are saved in
+`reports/full_context_result.md` and `reports/oauth_applicability.md`; source-derived
+reports and provider responses are not redistributed with this feature commit.
+The first Gemini 3.8 attempt exhausted its 8,192-token output budget. The current
+configuration uses 32,768 output tokens with high reasoning. Run
+`python -m scripts.full_context_batch` to resume the sequential 22-case run,
+persist answers before judging, reuse saved results and stop at the first failed
+case. Its partial/full summary is under `data/processed/full-context/run-32768/`.
+Verified answer quality and real Groq verifier/judge integration remain unproven
+until that run actually completes them.
+
 Nubra Compliance Planner uses the supplied SEBI and NSE corpus to produce cited compliance plans, identify prohibited activities and alternatives, and record unresolved questions. The API reports model usage, token counts, cost and latency.
 
 **Submission status.** The API, Redis accounting, evaluation, optimizer-lite, bootstrap and installed SDK are implemented. The API returns the assignment's list of step/model objects in usage.models. Real regulatory accuracy and optimization results remain blocked by provider access and processing verification. See the [submission checklist and measured results](reports/submission_status.md).

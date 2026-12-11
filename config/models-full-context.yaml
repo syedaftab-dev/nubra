@@ -1,0 +1,69 @@
+models:
+- id: gemini-planner
+  api: openai
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai
+  api_key_env: GEMINI_API_KEY
+  model: gemini-3.8-flash
+  context_window: 1048576
+  price_per_million_tokens:
+    input: 0
+    output: 0
+  limits:
+    requests_per_minute: 1
+    tokens_per_minute: 1048576
+  shared_quota_group: gemini-full-context
+  max_output_tokens: 32768
+  extra_body:
+    reasoning_effort: high
+  max_tokens_param: max_tokens
+- id: gemini-wiring
+  api: openai
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai
+  api_key_env: GEMINI_API_KEY
+  model: gemini-3.5-flash-lite
+  context_window: 1048576
+  price_per_million_tokens:
+    input: 0
+    output: 0
+  limits:
+    requests_per_minute: 1
+    tokens_per_minute: 1048576
+  shared_quota_group: gemini-full-context
+  max_output_tokens: 8192
+  extra_body:
+    reasoning_effort: high
+  max_tokens_param: max_tokens
+- id: groq-verifier
+  api: openai
+  base_url: https://api.groq.com/openai/v1
+  api_key_env: GROQ_API_KEY
+  model: openai/gpt-oss-20b
+  context_window: 131072
+  price_per_million_tokens:
+    input: 0
+    output: 0
+  limits:
+    requests_per_minute: 30
+    tokens_per_minute: 8000
+  shared_quota_group: groq-full-context
+  max_output_tokens: 700
+  extra_body:
+    reasoning_effort: low
+  max_tokens_param: max_completion_tokens
+- id: groq-judge
+  api: openai
+  base_url: https://api.groq.com/openai/v1
+  api_key_env: GROQ_API_KEY
+  model: openai/gpt-oss-120b
+  context_window: 131072
+  price_per_million_tokens:
+    input: 0
+    output: 0
+  limits:
+    requests_per_minute: 30
+    tokens_per_minute: 8000
+  shared_quota_group: groq-full-context
+  max_output_tokens: 900
+  extra_body:
+    reasoning_effort: low
+  max_tokens_param: max_completion_tokens

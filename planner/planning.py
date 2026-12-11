@@ -95,9 +95,16 @@ async def plan_scenario(
     *,
     require_coverage: bool = True,
 ) -> UnverifiedPlanDraft:
+    aliases = (
+        {item.evidence.chunk_id: f"E{index}" for index, item in enumerate(resolved.chunks, 1)}
+        if state.full_context
+        else {}
+    )
     passages = [
         {
-            "evidence_id": item.evidence.chunk_id,
+            "evidence_id": aliases.get(item.evidence.chunk_id, item.evidence.chunk_id),
+            "document": item.evidence.document_name,
+            "page": item.evidence.page,
             "text": source_display_text(
                 item.evidence.trusted_text, item.evidence.document_id, item.evidence.page
             ),
@@ -128,14 +135,16 @@ async def plan_scenario(
         for item in resolved.chunks
         if item.status not in INACTIVE_STATUSES
     ]
-    visible_ids = {passage["evidence_id"] for passage in passages}
+    visible_ids = {
+        item.evidence.chunk_id for item in resolved.chunks if item.status not in INACTIVE_STATUSES
+    }
     data = {
         "scenario": state.scenario,
         "as_of": resolved.as_of.isoformat(),
         "analysis": state.analysis.model_dump(mode="json"),
         "evidence": passages,
         "evidence_by_element": {
-            key: [chunk_id for chunk_id in ids if chunk_id in visible_ids]
+            key: [aliases.get(chunk_id, chunk_id) for chunk_id in ids if chunk_id in visible_ids]
             for key, ids in resolved.by_element.items()
         },
         "unresolved_conflicts": [
@@ -144,17 +153,55 @@ async def plan_scenario(
                 "reviewed_resolution_policy": item.conflict.resolution_policy
                 if item.conflict.review_status == "human_approved"
                 else None,
-                "evidence_ids": item.chunk_ids,
-                "preferred_circular_evidence_ids": item.preferred_chunk_ids,
+                "evidence_ids": [aliases.get(key, key) for key in item.chunk_ids],
+                "preferred_circular_evidence_ids": [
+                    aliases.get(key, key) for key in item.preferred_chunk_ids
+                ],
                 "missing_anchor_count": len(item.missing_anchors),
             }
             for item in resolved.conflicts
         ],
     }
+    if state.full_context:
+        # Share repeated source metadata once; retain every passage and every
+        # applicability annotation without inflating the full-corpus prompt.
+        sources = {}
+        for entry in resolved.chunks:
+            hit = entry.evidence
+            sources[hit.document_id] = {
+                "document": hit.document_name,
+                "issuer": hit.issuer,
+                "authority_rank": hit.authority_rank,
+                "source_date": hit.source_date,
+            }
+        data["sources"] = sources
+        by_alias = {aliases[e.evidence.chunk_id]: e.evidence.document_id for e in resolved.chunks}
+        data["evidence"] = [
+            {
+                "evidence_id": p["evidence_id"],
+                "document_id": by_alias[p["evidence_id"]],
+                **{
+                    key: p[key]
+                    for key in (
+                        "page",
+                        "text",
+                        "status",
+                        "scoped_passages",
+                        "quote_scope_records",
+                        "relationships",
+                    )
+                    if p[key]
+                },
+            }
+            for p in passages
+        ]
     request = gateway.request_for(
         "planner",
         (
-            Message(role="system", content=PLANNER_PROMPT),
+            Message(
+                role="system",
+                content=PLANNER_PROMPT + (FULL_CONTEXT_PROMPT if state.full_context else ""),
+            ),
             Message(
                 role="user", content=json.dumps(data, ensure_ascii=False, separators=(",", ":"))
             ),
@@ -164,9 +211,15 @@ async def plan_scenario(
     )
     if request is None:
         raise GatewayError("missing_model")
+    if state.full_context:
+        request = request.model_copy(update={"single_attempt": True})
     draft = await gateway.generate_json(
         request, UnverifiedPlanDraft, optimization=state.optimization
     )
+    if state.full_context:
+        from planner.full_context import bind_aliases
+
+        draft = bind_aliases(draft, resolved, aliases)
     covered = {
         element_id
         for item in (*draft.plan, *draft.not_allowed, *draft.open_questions)
@@ -175,3 +228,22 @@ async def plan_scenario(
     if require_coverage and covered != {element.id for element in state.analysis.elements}:
         raise GatewayError("schema_validation")
     return draft
+
+
+FULL_CONTEXT_PROMPT = """
+Work in two steps inside your head: first collect every passage that bears on
+the scenario across ALL documents, including later circulars and amendments.
+Then write one item per separate requirement. Even a narrow question needs
+every condition that comes with the answer. Check what is required, by whom,
+exact numbers, thresholds, time periods, how it must be done or held, to whom
+it is owed, what must be rejected, records, retention periods, exceptions,
+and the limits of each exception. If forbidden, state the lawful alternative.
+Where documents differ use supplied applicability annotations, not recency alone;
+name the controlling document and effective date only where evidence establishes it.
+If the text gives no precise answer, say so and whom to ask.
+Each claim must itself state its facts; never leave a fact only in its quote.
+One fact per claim. Every fact must be supported by its quote.
+Cite 1-2 short passage IDs, e.g. E1, with exact 6-30 word quotations.
+Return the project plan/not_allowed/open_questions schema, with element_ids.
+Keep each collection within the supplied schema limit.
+"""

@@ -43,6 +43,12 @@ class Settings(BaseModel):
     max_inflight: PositiveInt = Field(64, validation_alias="MAX_INFLIGHT")
     workers: PositiveInt = Field(2, validation_alias="WORKERS")
     plan_mode: Literal["disabled", "mock", "live"] = Field("disabled", validation_alias="PLAN_MODE")
+    planner_mode: Literal["retrieval", "full_context"] = Field(
+        "retrieval", validation_alias="PLANNER_MODE"
+    )
+    full_context_cache: Path = Field(
+        Path("data/processed/full-context/calls"), validation_alias="FULL_CONTEXT_CACHE"
+    )
     live_processing_approved: bool = Field(False, validation_alias="LIVE_PROCESSING_APPROVED")
     live_billing_approved: bool = Field(False, validation_alias="LIVE_BILLING_APPROVED")
     live_evaluation_approved: bool = Field(False, validation_alias="LIVE_EVALUATION_APPROVED")
