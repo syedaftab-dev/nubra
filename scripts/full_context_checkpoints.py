@@ -97,7 +97,6 @@ async def run() -> None:
                 if previous_failures:
                     row["previous_failures"] = previous_failures
                 save(result_path, row)
-            rows.append(row)
             stages = {
                 attempt["stage"]
                 for attempt in row.get("attempts", [])
@@ -124,9 +123,16 @@ async def run() -> None:
                 or not row.get("schema_valid")
                 or not {"planner", "verifier", "judge"} <= stages
             ):
-                save_summary(folder, case_ids, rows[:-1], stopped_at=case_id)
-                print(f"STOP: {case_id} did not reach planner, verifier, and judge successfully.")
-                return
+                quota_error = row.get("error") == "rate_limited" and any(
+                    attempt.get("provider_status") == 429 for attempt in row.get("attempts", [])
+                )
+                if case_id in checkpoints or quota_error:
+                    save_summary(folder, case_ids, rows, stopped_at=case_id)
+                    print(f"STOP: {case_id} did not complete.", flush=True)
+                    return
+                print(f"INCOMPLETE: {case_id}; continuing with the next case.", flush=True)
+            else:
+                rows.append(row)
             save_summary(folder, case_ids, rows)
     finally:
         if runtime:
