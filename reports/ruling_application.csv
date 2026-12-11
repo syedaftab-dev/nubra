@@ -1,0 +1,18 @@
+﻿slot_id,credited,reason
+S01.k01.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S01.k02.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S01.k05.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S01.k06.set1.slot1,False,Eligible quote exists but was absent from the captured selected chunks
+S01.k07.set1.slot1,False,Listed anchor absent from captured expanded context
+S03.k03.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S04.k02.set2.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S06.k03.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S08.k01.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S08.k02.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S10.k01.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S10.k02.set2.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S11.k01.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S11.k02.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S12.k01.set1.slot1,True,Credited in existing paired quote-scope replay
+S15.k01.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review
+S17.k01.set1.slot1,False,Pending c02-c05 scope still blocks CURRENT or stored quote needs binding review

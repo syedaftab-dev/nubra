@@ -43,6 +43,19 @@ class Settings(BaseModel):
     max_inflight: PositiveInt = Field(64, validation_alias="MAX_INFLIGHT")
     workers: PositiveInt = Field(2, validation_alias="WORKERS")
     plan_mode: Literal["disabled", "mock", "live"] = Field("disabled", validation_alias="PLAN_MODE")
+    live_processing_approved: bool = Field(False, validation_alias="LIVE_PROCESSING_APPROVED")
+    live_billing_approved: bool = Field(False, validation_alias="LIVE_BILLING_APPROVED")
+    live_evaluation_approved: bool = Field(False, validation_alias="LIVE_EVALUATION_APPROVED")
+    retrieval_profile: Literal["analyzer_rrf", "sparse_page_diverse"] = Field(
+        "sparse_page_diverse", validation_alias="RETRIEVAL_PROFILE"
+    )
+    sparse_context_chunks: int = Field(12, ge=8, le=14, validation_alias="SPARSE_CONTEXT_CHUNKS")
+    sparse_context_tokens: int = Field(
+        4800, gt=0, le=4800, validation_alias="SPARSE_CONTEXT_TOKENS"
+    )
+    sparse_total_evidence_tokens: int = Field(
+        6000, ge=1200, le=6000, validation_alias="SPARSE_TOTAL_EVIDENCE_TOKENS"
+    )
     redis_url: RedisDsn = Field(
         RedisDsn("redis://redis:6379/0"), validation_alias="REDIS_URL", repr=False
     )

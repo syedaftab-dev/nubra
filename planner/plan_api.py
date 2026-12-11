@@ -47,12 +47,17 @@ class ApiOpenQuestion(BaseModel):
     why_unclear: str
 
 
+class ApiModelUsage(BaseModel):
+    step: Stage
+    model: str
+
+
 class ApiUsage(BaseModel):
     cost_usd: float
     input_tokens: int
     output_tokens: int
     latency_ms: float
-    models: dict[Stage, str]
+    models: tuple[ApiModelUsage, ...]
 
 
 class LedgerUsage(BaseModel):
@@ -113,6 +118,6 @@ def assemble_response(
             input_tokens=usage.known_input_tokens,
             output_tokens=usage.known_output_tokens,
             latency_ms=latency_ms,
-            models=models,
+            models=tuple(ApiModelUsage(step=stage, model=model) for stage, model in models.items()),
         ),
     )

@@ -10,6 +10,7 @@ from planner.analyzer import ElementId
 from planner.gateway import Message, ModelGateway
 from planner.gateway.contracts import GatewayError
 from planner.pipeline import PipelineState
+from planner.quote_matching import source_display_text
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)]
 EvidenceId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
@@ -28,7 +29,12 @@ or ambiguous evidence needs qualification. Pending amendment edges are advisory.
 repeal from recency or rely on historical, future, superseded, or amended text for current rules.
 Where an applicable circular and a FAQ disagree, prefer the circular on the same issue and
 acknowledge the discrepancy. Leave unresolved conflicts and uncertain amendment scope open.
-Distinguish what the supplied sources establish from what still needs confirmation."""
+Distinguish what the supplied sources establish from what still needs confirmation.
+Confirmed quote_scope_records restrict that record's concern to its listed scoped_passages.
+Unlisted parts of a mixed chunk may remain current for that record. Other unresolved records
+and source restrictions still apply. Do not generalize a disputed sentence to its whole page.
+Authoritative later clarification governs its stated narrow issue, while uncertainty about
+other uses or actor classifications must remain explicit."""
 
 
 class DraftModel(BaseModel):
@@ -92,8 +98,12 @@ async def plan_scenario(
     passages = [
         {
             "evidence_id": item.evidence.chunk_id,
-            "text": item.evidence.trusted_text,
+            "text": source_display_text(
+                item.evidence.trusted_text, item.evidence.document_id, item.evidence.page
+            ),
             "status": item.status,
+            "scoped_passages": item.scoped_passages(),
+            "quote_scope_records": item.scope_records(),
             "indexed_status": item.evidence.regulatory_status,
             "issuer": item.evidence.issuer,
             "authority_rank": item.evidence.authority_rank,
@@ -131,6 +141,9 @@ async def plan_scenario(
         "unresolved_conflicts": [
             {
                 "id": item.conflict.id,
+                "reviewed_resolution_policy": item.conflict.resolution_policy
+                if item.conflict.review_status == "human_approved"
+                else None,
                 "evidence_ids": item.chunk_ids,
                 "preferred_circular_evidence_ids": item.preferred_chunk_ids,
                 "missing_anchor_count": len(item.missing_anchors),

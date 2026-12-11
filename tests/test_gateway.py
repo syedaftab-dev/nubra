@@ -76,6 +76,44 @@ def success(text='{"status":"ok","value":42}', *, usage=None):
     return httpx.Response(200, json=data)
 
 
+@pytest.mark.asyncio
+async def test_operator_approved_model_accepts_configured_endpoint_with_bounded_retry():
+    calls = []
+
+    def reply(wire):
+        calls.append(wire)
+        return httpx.Response(503) if len(calls) == 1 else success()
+
+    async with ModelGateway(
+        registry(model()),
+        InMemoryBudgetStore(Decimal(1)),
+        InMemoryRateLimiter(),
+        configured_live_models=frozenset({"main"}),
+    ) as client:
+        await client._client.aclose()
+        client._client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+        result = await client.generate_json(request(), SmokeResult)
+        assert result.value == 42 and len(calls) == 2
+
+
+def test_runtime_requires_explicit_processing_and_billing_approval(monkeypatch):
+    from planner.config import Settings
+    from planner.runtime import approved_live_registry
+
+    monkeypatch.setenv("MODEL_KEY_ARBITRARY", ENV["MODEL_KEY_ARBITRARY"])
+    configured = ModelRegistry.model_validate({"models": [model()]})
+    with pytest.raises(ValueError, match="processing permission"):
+        approved_live_registry(Settings(), configured)
+    with pytest.raises(ValueError, match="billing approval"):
+        approved_live_registry(Settings(live_processing_approved=True), configured)
+    assert (
+        "main"
+        in approved_live_registry(
+            Settings(live_processing_approved=True, live_billing_approved=True), configured
+        ).models
+    )
+
+
 @pytest.mark.parametrize(
     ("text", "finish", "expected_error"),
     [
@@ -699,7 +737,21 @@ async def test_scoped_live_planner_requires_privacy_and_dispatches_only_approved
 
 
 @pytest.mark.asyncio
-async def test_direct_zero_price_probe_only_accepts_fixed_gemma_analyzer_fixture():
+@pytest.mark.parametrize(
+    ("endpoint", "provider_model", "requires_explicit_fixture"),
+    [
+        (GEMINI_BASE, "gemma-4-26b-a4b-it", False),
+        ("https://api.groq.com/openai/v1", "qwen/qwen3.8-27b", True),
+        (
+            f"https://api.cloudflare.com/client/v4/accounts/{'a' * 32}/ai/v1",
+            "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+            True,
+        ),
+    ],
+)
+async def test_direct_zero_price_probe_only_accepts_fixed_analyzer_fixture(
+    endpoint, provider_model, requires_explicit_fixture
+):
     from planner.analyzer import ScenarioAnalysis
 
     approved = request(stage="analyzer", cap=PROBE_OUTPUT_CAP).model_copy(
@@ -713,12 +765,13 @@ async def test_direct_zero_price_probe_only_accepts_fixed_gemma_analyzer_fixture
             '{"elements":[{"id":"e1","concern":"Kit returns","queries":["kit returns"]}]}'
         )
 
-    entry = model(base_url=GEMINI_BASE, model="gemma-4-26b-a4b-it", price="0")
+    entry = model(base_url=endpoint, model=provider_model, price="0")
     async with ModelGateway(
         registry(entry),
         InMemoryBudgetStore(Decimal(0)),
         InMemoryRateLimiter(),
         verified_live_models=frozenset({"main"}),
+        verified_direct_fixtures=frozenset({"main"}) if requires_explicit_fixture else frozenset(),
     ) as client:
         await client._client.aclose()
         client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -731,7 +784,12 @@ async def test_direct_zero_price_probe_only_accepts_fixed_gemma_analyzer_fixture
             assert blocked.value.code == "invalid_request"
         assert not calls
         assert (await client.generate_json(approved, ScenarioAnalysis)).elements[0].id == "e1"
-    assert calls == [f"{GEMINI_BASE}/chat/completions"]
+        if requires_explicit_fixture:
+            client._verified_direct_fixtures = frozenset()
+            with pytest.raises(GatewayError) as blocked:
+                await client.generate_json(approved, ScenarioAnalysis)
+            assert blocked.value.code == "invalid_request"
+    assert calls == [f"{endpoint}/chat/completions"]
 
 
 @pytest.mark.parametrize(

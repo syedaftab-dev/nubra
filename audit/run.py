@@ -45,6 +45,7 @@ class Profile:
 
 PROFILES = (
     Profile("single25", 25, workers=1),
+    Profile("multi25", 25),
     Profile("single100", 100, workers=1),
     Profile("multi100", 100),
     Profile("request-budget", 25, zero_request_budget=True),
@@ -295,7 +296,7 @@ def verify(
             if observed[1]["received_ns"] - observed[0]["finished_ns"] < 120_000_000:
                 errors.append("analyzer retried before Retry-After elapsed")
                 break
-    if profile.name in {"single25", "single100", "multi100"}:
+    if profile.name in {"single25", "multi25", "single100", "multi100"}:
         if peak_overlap(rows, "start_ns", "end_ns") != profile.requests:
             errors.append("API burst did not fully overlap")
         if len({row["worker_pid"] for row in attempts}) != profile.workers:

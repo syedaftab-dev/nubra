@@ -33,6 +33,7 @@ def app_for(clients, provider, *, price=0, embedding_error=None, workers=1):
         embeddings = AsyncMock()
         embeddings.query.return_value = ([1.0], models.SparseVector(indices=[1], values=[1.0]))
         embeddings.query.side_effect = embedding_error
+        embeddings.token_count = Mock(side_effect=lambda text: len(text.split()))
         retriever = Retriever(client, embeddings)
         gateway = mock_gateway(provider, context_window=32768, price=price)
         return PlanRuntime(
@@ -77,7 +78,11 @@ def test_graph_compiles_once_and_returns_assignment_shape(clients):
             ]
             assert doc["usage"]["input_tokens"] == 600
             assert doc["usage"]["output_tokens"] == 540
-            assert set(doc["usage"]["models"]) == {"analyzer", "planner", "verifier"}
+            assert {item["step"] for item in doc["usage"]["models"]} == {
+                "analyzer",
+                "planner",
+                "verifier",
+            }
     factory.assert_called_once()
     assert redis.ping.await_count == 2
 
@@ -161,7 +166,7 @@ def test_retry_usage_and_bounded_repair_do_not_expose_bad_citations(clients):
         assert doc["usage"]["input_tokens"] == 1000
         assert doc["usage"]["output_tokens"] == 900
         assert doc["usage"]["cost_usd"] > 0.0019
-        assert "repair" in doc["usage"]["models"]
+        assert "repair" in {item["step"] for item in doc["usage"]["models"]}
 
 
 def test_provider_failure_is_sanitized(clients):

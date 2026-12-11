@@ -9,7 +9,7 @@ from planner.amendments import AmendmentResolver, ResolvedContext
 from planner.completion import VerifiedPlan, verify_and_repair
 from planner.config import Settings
 from planner.gateway import ModelGateway, RequestContext
-from planner.pipeline import PipelineState, analyze_and_retrieve
+from planner.pipeline import DEFAULT_CONTEXT_LIMIT, PipelineState, analyze_and_retrieve
 from planner.planning import UnverifiedPlanDraft, plan_scenario
 from planner.retrieval import Retriever
 
@@ -31,6 +31,8 @@ PlanGraph = CompiledStateGraph[WorkflowState, None, WorkflowState, WorkflowState
 def compile_workflow(
     settings: Settings, gateway: ModelGateway, retriever: Retriever, resolver: AmendmentResolver
 ) -> PlanGraph:
+    sparse = settings.retrieval_profile == "sparse_page_diverse"
+
     async def retrieve(state: WorkflowState) -> dict[str, PipelineState]:
         return {
             "pipeline": await analyze_and_retrieve(
@@ -40,6 +42,10 @@ def compile_workflow(
                 state["context"],
                 deadline=state["deadline"],
                 optimization=state.get("optimization", False),
+                context_limit=settings.sparse_context_chunks if sparse else DEFAULT_CONTEXT_LIMIT,
+                sparse_page_diverse=sparse,
+                context_tokens=settings.sparse_context_tokens,
+                evidence_token_limit=settings.sparse_total_evidence_tokens if sparse else None,
             )
         }
 

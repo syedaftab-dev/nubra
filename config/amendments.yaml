@@ -221,6 +221,21 @@ amendments:
   reviewer: Syed Aftab
   review_date: '2026-12-10'
 - id: a09
+  scope_review_status: human_approved
+  scope_anchor_quotes:
+  - document_id: doc_11
+    page: 41
+    section: 8.3.2.1 item 5
+    role: affected
+    quote: In case of client generated algos, the static IP shall be that of the client whereas, in case of algos
+      generated via empanelled algo provider(s), the static IP shall be that of the vendor or the client. For the
+      broker-generated algos, the static IP shall be that of the broker or the client.
+  - document_id: doc_12
+    page: 2
+    section: '2'
+    role: companion
+    quote: Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail
+      clients who do not fall under the category of ‘Tech-savvy Retail Investors’ for Algorithmic Trading.
   source: doc_12
   target: doc_11
   kind: clarified
@@ -247,6 +262,14 @@ amendments:
   review_status: human_approved
   reviewer: Syed Aftab
   review_date: '2026-12-10'
+  scope_source_hashes:
+    doc_11: 6c3385a4986a808d409d92cd81ab2b3426f0cb2d460f2f6d610ba9f9d07627b8
+    doc_12: fd519ee6b05d378ff08a1c4f5570114d251a81d64d0fa0659052ddb0fabaedc2
+  scope_bindings:
+    07e34f5322091038db932c04fe382021d21dfd3249f105298fbb3bff0db67bd7:
+    - 0311bf0f16336cde95a6d1192c2d4f60031dad43c9cfc833e4101d6f8d2af5ae
+    d4008f025d4aa493a49ccf80997e8b8f9a65eab2484e1a5bf32eeeafe1944cd8:
+    - 01e75af54d5fd51ace73b5a9971998b28dc8d7e492b1ef24b6609af6318204bc
 - id: a10
   source: doc_11
   target: doc_05
@@ -296,13 +319,47 @@ amendments:
   review_date: '2026-12-10'
 conflicts:
 - id: c01
+  scope_review_status: human_approved
+  scope_anchor_quotes:
+  - document_id: doc_11
+    page: 42
+    section: 8.3.2.2 item 3
+    role: disputed
+    quote: such orders tagged as algos by the client would require registration with the Exchange
+  - document_id: doc_03
+    page: 3
+    section: B.3
+    role: contrasting
+    quote: wouldn't require registration with the Exchange
+  - document_id: doc_11
+    page: 42
+    section: 8.3.2.2 item 2
+    role: companion
+    quote: the client will not be required to register
+  - document_id: doc_03
+    page: 3
+    section: B.2
+    role: companion
+    quote: the client will not be required to register for algorithmic trading from the broker's system
+  - document_id: doc_11
+    page: 45
+    section: 8.4.6
+    role: companion
+    quote: For orders being sent beyond 10 OPS, members are required to register the algos developed by clients
+  - document_id: doc_11
+    page: 45
+    section: 8.4.7
+    role: companion
+    quote: As per implementation guidelines, point A.4. Trading Members need to ensure that non- registered algos
   anchors:
   - document_id: doc_03
     page: 3
     section: B.3
+    quote: wouldn't require registration with the Exchange
   - document_id: doc_11
     page: 42
     section: 8.3.2.2 items 2 and 3
+    quote: such orders tagged as algos by the client would require registration with the Exchange
   - document_id: doc_11
     page: 45
     section: 8.4.7
@@ -316,7 +373,44 @@ conflicts:
   review_status: human_approved
   reviewer: Syed Aftab
   review_date: '2026-12-10'
+  scope_source_hashes:
+    doc_01: b9299765c9202d92ee5e3204ee0793ed09d3781dbe1a9e4edf0d2d0a4e304a92
+    doc_03: 78689c4614ced66f14c785b82822d489a770fd2c5b4cdeadfc836600ba83989c
+    doc_11: 6c3385a4986a808d409d92cd81ab2b3426f0cb2d460f2f6d610ba9f9d07627b8
+  scope_bindings:
+    19711c1a8556f1e7911f6a63da731aa2b477599f7f61c1653f7d4c7cbff7fc4f:
+    - d2c468f5db1b766a5273bd92e6e2c2fa2ce20b6dd03ae795f5e8c102f3b439a3
+    d38eeeff247251baa197c60e99d6c90f8054ca025d9c598fd6bc98d518121ba5:
+    - 670df8c7e7f8da2f0d538fbaf537e2d8488bfb1f092d9cf424830a86b1f8140a
+    6fe7cf8be5f0c20c25a1819c54ddc210048faadc7cc50f4ba86a42890113cbd2:
+    - d2c468f5db1b766a5273bd92e6e2c2fa2ce20b6dd03ae795f5e8c102f3b439a3
+    5a300adad2cd7ae16807fecd4ee9e5a7f6bafd1fa1f132e818f7d9589b34e3ac:
+    - 670df8c7e7f8da2f0d538fbaf537e2d8488bfb1f092d9cf424830a86b1f8140a
+    4683f4afd0954d9d36392f61324469e92e850be22d42fb25c327a4e586372199:
+    - 5124144c72730ff8818ea730dea9ebb1ff044c1aee5b018ba547eb72cce1e307
+    23b5c23915fd101315e14e9db19d0b18a9ca313ec48724a0eb49590dda402def:
+    - 5124144c72730ff8818ea730dea9ebb1ff044c1aee5b018ba547eb72cce1e307
 - id: c02
+  scope_review_status: human_approved
+  scope_anchor_quotes:
+  - document_id: doc_03
+    page: 4
+    role: disputed
+    quote: Tech savvy retail investors' shall also include retail investors who get the Algos developed through
+      third parties /others.
+    section: C.4
+  - document_id: doc_12
+    page: 1
+    role: authoritative
+    quote: The Static IP is intended only for 'Tech-savvy Retail Investors' who develop their own algos using programming
+      knowledge
+    section: '1'
+  - document_id: doc_12
+    page: 2
+    role: authoritative
+    quote: Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail
+      clients who do not fall under the category of 'Tech-savvy Retail Investors' for Algorithmic Trading.
+    section: '2'
   anchors:
   - document_id: doc_03
     page: 4
@@ -333,7 +427,46 @@ conflicts:
   review_status: human_approved
   reviewer: Syed Aftab
   review_date: '2026-12-10'
+  scope_effect: conflict
+  scope_source_hashes:
+    doc_03: 78689c4614ced66f14c785b82822d489a770fd2c5b4cdeadfc836600ba83989c
+    doc_12: fd519ee6b05d378ff08a1c4f5570114d251a81d64d0fa0659052ddb0fabaedc2
+  scope_bindings:
+    347ae32c9b0292852eb0e06c20efde6b6ea524ea01278d17848ad003a916cf2d:
+    - b8350334fb656f032777692864a0aed44fb6c014c265001c6eed8cee5713cfd8
+    f7461ff78264dd913de15014bf09a1730587faa540f238a75f7cf5b0207089cb:
+    - f4553c5ea76ddf7a4c5450f5640e93db81d799bb8eaf31f5f6b563822cfb222f
+    d4008f025d4aa493a49ccf80997e8b8f9a65eab2484e1a5bf32eeeafe1944cd8:
+    - 01e75af54d5fd51ace73b5a9971998b28dc8d7e492b1ef24b6609af6318204bc
 - id: c03
+  scope_review_status: human_approved
+  scope_anchor_quotes:
+  - document_id: doc_03
+    page: 2
+    role: disputed
+    quote: the static IP shall be that of the vendor or the client
+    section: A.5
+  - document_id: doc_09
+    page: 2
+    role: disputed
+    quote: Client static IP will be required only in case of Tech savvy Investor using API for placing orders.
+    section: Q3
+  - document_id: doc_09
+    page: 3
+    role: disputed
+    quote: Client static IP is required only in case of Tech savvy Investor using API.
+    section: Q6
+  - document_id: doc_11
+    page: 41
+    role: contrasting
+    quote: the static IP shall be that of the vendor or the client
+    section: 8.3.2.1 item 5
+  - document_id: doc_12
+    page: 2
+    role: authoritative
+    quote: Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail
+      clients who do not fall under the category of 'Tech-savvy Retail Investors' for Algorithmic Trading.
+    section: '2'
   anchors:
   - document_id: doc_03
     page: 2
@@ -359,7 +492,36 @@ conflicts:
   review_status: human_approved
   reviewer: Syed Aftab
   review_date: '2026-12-10'
+  scope_effect: conflict
+  scope_source_hashes:
+    doc_03: 78689c4614ced66f14c785b82822d489a770fd2c5b4cdeadfc836600ba83989c
+    doc_09: 24a66ec9182659b95c8511b03b53ec60aa915709e9b99d6a8502593578d54331
+    doc_11: 6c3385a4986a808d409d92cd81ab2b3426f0cb2d460f2f6d610ba9f9d07627b8
+    doc_12: fd519ee6b05d378ff08a1c4f5570114d251a81d64d0fa0659052ddb0fabaedc2
+  scope_bindings:
+    7b5aee7690d1bff7de746c2d613f938f6aec2dcb31188e94b280ff6d030c0a41:
+    - f7241eafa6824e14ac64cbe09e5a21c005d7225f83eb5b0f99a9f22be7eb7edb
+    abae583bbfe6907ad3d889d1afca1d15872363f655b5ebe72f4e4af7d80f547d:
+    - 1324f3a29303d60a7915973f130083a06d8b4a53e201ca81ee34dc10fd32b70a
+    ccd5764acbce75c17db6ccd74e1eebc7e5e3b8755571466aea6dee4e7d19c3b3:
+    - afd73ea1b29ebbd1b2564bb01cf5e43e2e3cf8569cab14184c29572a133494c8
+    9f04c678b4a4d6cd8517fb9811999cf36a12e21cd7690f1dae851ed5f4923fee:
+    - 0311bf0f16336cde95a6d1192c2d4f60031dad43c9cfc833e4101d6f8d2af5ae
+    d4008f025d4aa493a49ccf80997e8b8f9a65eab2484e1a5bf32eeeafe1944cd8:
+    - 01e75af54d5fd51ace73b5a9971998b28dc8d7e492b1ef24b6609af6318204bc
 - id: c04
+  scope_review_status: human_approved
+  scope_anchor_quotes:
+  - document_id: doc_05
+    page: 15
+    role: affected
+    quote: All registered retail algos are required to participate in mock/simulation on a monthly basis.
+    section: '12.1'
+  - document_id: doc_11
+    page: 21
+    role: authoritative
+    quote: Individual Tech savvy client is not required to participate in the monthly mock trading sessions
+    section: '3.2'
   anchors:
   - document_id: doc_05
     page: 15
@@ -370,12 +532,35 @@ conflicts:
   - document_id: doc_11
     page: 21
     section: '3.2'
+    quote: Individual Tech savvy client is not required to participate in the monthly mock trading sessions
   note: Mock participation discrepancy is addressed explicitly in later 11 p21.
   resolution_policy: Do not score as inherently unsettled; distinguish individual participation from member testing.
   review_status: human_approved
   reviewer: Syed Aftab
   review_date: '2026-12-10'
+  scope_effect: clarification
+  scope_source_hashes:
+    doc_05: cfcf2bd64317203958db57ccddbfc4fc6195580b6ba9ecf6b464a01dfe7ec021
+    doc_09: 24a66ec9182659b95c8511b03b53ec60aa915709e9b99d6a8502593578d54331
+    doc_11: 6c3385a4986a808d409d92cd81ab2b3426f0cb2d460f2f6d610ba9f9d07627b8
+  scope_bindings:
+    00deb5651d285112f0a60bed16be6781b80ef5dedbe71d5a08c09b2de6138dff:
+    - 4f9820af4c6ff5e899e22137b63c3532c6280c64992bf4b79cdfbc59eac26ae2
+    3e87e7d9bd2e6394a999ab5fca5faea7ff9b84f7a8a34dc046d081913a46f3f2:
+    - 2bd266e0d8ccd9c726ddb0d4209911b74823961e5c4083ce709e0f32d1e4f93d
 - id: c05
+  scope_review_status: human_approved
+  scope_anchor_quotes:
+  - document_id: doc_11
+    page: 42
+    role: companion
+    quote: such orders tagged as algos by the client would require registration with the Exchange
+    section: 8.3.2.2 item 3
+  - document_id: doc_03
+    page: 3
+    role: companion
+    quote: wouldn't require registration with the Exchange
+    section: B.3
   anchors:
   - document_id: doc_03
     page: 3
@@ -394,3 +579,12 @@ conflicts:
   review_status: human_approved
   reviewer: Syed Aftab
   review_date: '2026-12-10'
+  scope_effect: overlap
+  scope_source_hashes:
+    doc_03: 78689c4614ced66f14c785b82822d489a770fd2c5b4cdeadfc836600ba83989c
+    doc_11: 6c3385a4986a808d409d92cd81ab2b3426f0cb2d460f2f6d610ba9f9d07627b8
+  scope_bindings:
+    19711c1a8556f1e7911f6a63da731aa2b477599f7f61c1653f7d4c7cbff7fc4f:
+    - d2c468f5db1b766a5273bd92e6e2c2fa2ce20b6dd03ae795f5e8c102f3b439a3
+    d38eeeff247251baa197c60e99d6c90f8054ca025d9c598fd6bc98d518121ba5:
+    - 670df8c7e7f8da2f0d538fbaf537e2d8488bfb1f092d9cf424830a86b1f8140a

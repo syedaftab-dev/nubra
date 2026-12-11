@@ -50,7 +50,9 @@ from planner.gateway.provider_fixture import (
     GEMINI_BASE,
     MINIMAL_GEMMA_THINKING,
     PROBE_OUTPUT_CAP,
+    direct_fixture_provider,
     fixture_messages,
+    fixture_response_format,
 )
 from planner.gateway.routing import PipelineConfig, ResolvedModel, RuntimeRegistry
 
@@ -157,6 +159,8 @@ class ModelGateway:
         pipeline: PipelineConfig | None = None,
         transport: httpx.MockTransport | None = None,
         verified_live_models: frozenset[str] = frozenset(),
+        verified_direct_fixtures: frozenset[str] = frozenset(),
+        configured_live_models: frozenset[str] = frozenset(),
         live_smoke_scope: Callable[[LLMRequest], bool] | None = None,
         retries_per_model: int = 1,
         attempt_timeout_s: float = 20.0,
@@ -174,8 +178,10 @@ class ModelGateway:
         self.limiter = limiter
         self._live = transport is None
         self._verified_live = verified_live_models
+        self._configured_live = configured_live_models
+        self._verified_direct_fixtures = verified_direct_fixtures
         self._live_smoke_scope = live_smoke_scope
-        self._retries = 0 if self._live else retries_per_model
+        self._retries = 0 if self._live and not configured_live_models else retries_per_model
         self._timeout = attempt_timeout_s
         self._clock = clock
         self._sleep = sleep
@@ -329,7 +335,11 @@ class ModelGateway:
         self, request: LLMRequest, *, optimization: bool, fallback: tuple[str, ...] | None
     ) -> tuple[str, ...]:
         primary = request.model_id
-        if self._live or optimization or request.stage in {"judge", "repair"}:
+        if (
+            (self._live and not self._configured_live)
+            or optimization
+            or request.stage in {"judge", "repair"}
+        ):
             return (primary,)
         if fallback is None and self.pipeline is not None:
             fallback = self.pipeline.route(request.stage).fallback
@@ -379,17 +389,38 @@ class ModelGateway:
                 )
             ):
                 raise GatewayError("invalid_request")
-        if self._live:
+        if self._live and request.model_id not in self._configured_live:
             model = self.registry.models.get(request.model_id)
             from planner.analyzer import ScenarioAnalysis
 
             direct_fixture = (
                 model is not None
-                and model.base_url == GEMINI_BASE
-                and model.config.model in FREE_GEMMA_IDS
                 and model.config.protocol == "openai"
                 and (
-                    not model.config.extra_body or model.config.extra_body == MINIMAL_GEMMA_THINKING
+                    (
+                        model.base_url == GEMINI_BASE
+                        and model.config.model in FREE_GEMMA_IDS
+                        and model.config.extra_body in ({}, MINIMAL_GEMMA_THINKING)
+                    )
+                    or (
+                        direct_fixture_provider(model.base_url) is not None
+                        and request.model_id in self._verified_direct_fixtures
+                        and (
+                            not model.config.extra_body
+                            or (
+                                direct_fixture_provider(model.base_url) == "groq"
+                                and model.config.extra_body
+                                in (
+                                    {"reasoning_effort": "none"},
+                                    {"reasoning_effort": "low"},
+                                    {
+                                        "reasoning_effort": "low",
+                                        "response_format": fixture_response_format(),
+                                    },
+                                )
+                            )
+                        )
+                    )
                 )
                 and not model.extra_headers
                 and model.config.price_per_million_tokens.input == 0
@@ -487,7 +518,7 @@ class ModelGateway:
                     if (
                         schema is not None
                         and not corrected
-                        and not self._live
+                        and (not self._live or bool(self._configured_live))
                         and request.stage != "repair"
                         and error.code in {"invalid_json", "schema_validation"}
                     ):

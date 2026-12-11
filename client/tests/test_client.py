@@ -37,7 +37,7 @@ PLAN = {
         "input_tokens": 5,
         "output_tokens": 7,
         "latency_ms": 1.3,
-        "models": {"planner": "fixture"},
+        "models": [{"step": "planner", "model": "fixture"}],
     },
 }
 LEDGER = {
@@ -106,7 +106,8 @@ async def test_typed_plan_budget_and_status_endpoints(client_type):
         assert result.plan[0].citations[0].page == 2
         assert result.not_allowed[0].alternative == "Alternative"
         assert result.open_questions[0].question == "Is it applicable?"
-        assert result.usage.models["planner"] == "fixture"
+        assert result.usage.models[0].step == "planner"
+        assert result.usage.models[0].model == "fixture"
         await invoke(client, "plan", PlanRequest(scenario="Another", max_cost_usd=0.08))
         await invoke(client, "plan", "Another", max_cost_usd=0)
         assert (await invoke(client, "usage")).known_input_tokens == 5

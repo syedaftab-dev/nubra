@@ -29,7 +29,8 @@ htmlcov/
 
 # Corpus-derived drafts and evaluation data pending redistribution review
 /drafts/
-/eval/
+/eval/*
+!/eval/scenarios.jsonl
 /reports/drafts/
 /reports/restricted/
 
@@ -45,3 +46,6 @@ htmlcov/
 *.gguf
 
 /data
+
+# Original assignment attachment stays local.
+/AI Engineer Intern Assignment*.pdf

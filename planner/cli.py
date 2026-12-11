@@ -73,7 +73,7 @@ def parse_args() -> argparse.Namespace:
     )
     optimize.add_argument("--output", type=Path, default=Path("reports"))
     optimization_mode = optimize.add_mutually_exclusive_group()
-    optimization_mode.add_argument("--mock", action="store_true", default=True)
+    optimization_mode.add_argument("--mock", action="store_true", default=False)
     optimization_mode.add_argument("--live", dest="mock", action="store_false")
     for command in (query, benchmark):
         command.add_argument("--development", action="store_true")
@@ -191,6 +191,11 @@ def main() -> int:
     if args.command == "optimize":
         return {"selected": 0, "infeasible": 2, "interrupted": 130}.get(result["status"], 1)
     return 0
+
+
+def optimize_main() -> int:
+    sys.argv.insert(1, "optimize")
+    return main()
 
 
 if __name__ == "__main__":

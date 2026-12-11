@@ -1,6 +1,7 @@
 """Analyzer and retrieval stages and their typed handoff to later nodes."""
 
 import asyncio
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from time import monotonic
 
@@ -11,6 +12,7 @@ from planner.knowledge import Evidence
 from planner.retrieval import EvidenceFilter, Retriever
 
 DEFAULT_CONTEXT_LIMIT = 8
+GAP_EVIDENCE_RESERVE = 600
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,14 @@ class PipelineState:
     analysis: ScenarioAnalysis = field(repr=False)
     evidence: EvidenceContext
     optimization: bool = False
+    evidence_token_limit: int | None = None
+
+
+async def count_evidence_tokens(retriever: Retriever, hits: Iterable[Evidence]) -> int:
+    count_tokens = getattr(retriever.embeddings, "token_count", None)
+    if not callable(count_tokens):
+        raise ValueError("An evidence token limit requires a tokenizer")
+    return await asyncio.to_thread(lambda: sum(count_tokens(hit.trusted_text) for hit in hits))
 
 
 def _allocate_evidence(rankings: dict[ElementId, list[Evidence]], limit: int) -> EvidenceContext:
@@ -84,6 +94,8 @@ async def retrieve_evidence(
     retriever: Retriever,
     *,
     context_limit: int = DEFAULT_CONTEXT_LIMIT,
+    sparse_scenario: str | None = None,
+    context_tokens: int = 4800,
 ) -> EvidenceContext:
     if context_limit < 1:
         raise ValueError("Evidence context limit must be positive")
@@ -93,11 +105,65 @@ async def retrieve_evidence(
     )
     rankings = {
         element.id: await retriever.search_many(
-            element.queries, mode="hybrid", limit=max(12, context_limit), filters=filters
+            element.queries,
+            mode="hybrid",
+            limit=max(12, context_limit) if sparse_scenario is None else 32,
+            filters=filters,
         )
         for element in analysis.elements
     }
+    if sparse_scenario is not None:
+        count_tokens = getattr(retriever.embeddings, "token_count", None)
+        if not callable(count_tokens) or context_tokens < 1:
+            raise ValueError(
+                "Sparse page-diverse retrieval requires a tokenizer and positive token budget"
+            )
+        broad = await retriever.search(sparse_scenario, mode="sparse", limit=60, filters=filters)
+        return await asyncio.to_thread(
+            _sparse_page_context, rankings, broad, context_limit, context_tokens, count_tokens
+        )
     return _allocate_evidence(rankings, context_limit)
+
+
+def _sparse_page_context(
+    rankings: dict[ElementId, list[Evidence]],
+    broad: list[Evidence],
+    context_limit: int,
+    context_tokens: int,
+    count_tokens: Callable[[str], int],
+) -> EvidenceContext:
+    """Reserve concern coverage before filling context with linked sparse evidence."""
+    seed = _allocate_evidence(rankings, min(len(rankings), context_limit)).chunks
+    fallback = _allocate_evidence(rankings, context_limit).chunks
+    linked = {hit.chunk_id for ranking in rankings.values() for hit in ranking}
+    remaining = [hit for hit in broad if hit.chunk_id in linked]
+    seen_pages = {(hit.document_id, hit.page) for hit in seed}
+    primary, secondary = [], []
+    for hit in remaining:
+        page = hit.document_id, hit.page
+        (secondary if page in seen_pages else primary).append(hit)
+        seen_pages.add(page)
+
+    selected: dict[str, Evidence] = {}
+    for hit in (*seed, *primary, *secondary, *fallback):
+        if hit.chunk_id in selected:
+            continue
+        tokens = count_tokens(hit.trusted_text)
+        if tokens > context_tokens:
+            continue
+        context_tokens -= tokens
+        selected[hit.chunk_id] = hit
+        if len(selected) == context_limit:
+            break
+    return EvidenceContext(
+        tuple(selected.values()),
+        {
+            element_id: tuple(
+                key for key in dict.fromkeys(hit.chunk_id for hit in ranking) if key in selected
+            )
+            for element_id, ranking in rankings.items()
+        },
+    )
 
 
 async def analyze_and_retrieve(
@@ -109,6 +175,9 @@ async def analyze_and_retrieve(
     deadline: float,
     context_limit: int = DEFAULT_CONTEXT_LIMIT,
     optimization: bool = False,
+    sparse_page_diverse: bool = False,
+    context_tokens: int = 4800,
+    evidence_token_limit: int | None = None,
 ) -> PipelineState:
     if context_limit < 1:
         raise ValueError("Evidence context limit must be positive")
@@ -120,9 +189,22 @@ async def analyze_and_retrieve(
             analysis = await analyze_scenario(
                 scenario, gateway, context, deadline=deadline, optimization=optimization
             )
-            evidence = await retrieve_evidence(analysis, retriever, context_limit=context_limit)
+            seed_budget = (
+                min(context_tokens, evidence_token_limit - GAP_EVIDENCE_RESERVE)
+                if evidence_token_limit is not None
+                else context_tokens
+            )
+            evidence = await retrieve_evidence(
+                analysis,
+                retriever,
+                context_limit=context_limit,
+                sparse_scenario=scenario if sparse_page_diverse else None,
+                context_tokens=seed_budget,
+            )
     except TimeoutError as error:
         if timer.expired():
             raise GatewayError("deadline_exceeded") from error
         raise
-    return PipelineState(scenario, context, deadline, analysis, evidence, optimization)
+    return PipelineState(
+        scenario, context, deadline, analysis, evidence, optimization, evidence_token_limit
+    )

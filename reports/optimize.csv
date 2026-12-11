@@ -1,7 +1,7 @@
-mode,run_id,phase,stage,analyzer,planner,verifier,status,trial_error,case_count,quality,hallucination,proxy,proxy_passed,search_cost_usd,projected_runtime_cost_usd,cache_hits,failures,passed
-deterministic_mock,local,reference,,mock-reference,mock-reference,mock-reference,completed,,22,0.059848484848484845,0.0,[],,0.02816,0.02112,0,{},False
-deterministic_mock,local,sweep,analyzer,mock-economy,mock-reference,mock-reference,completed,,5,0.04666666666666667,0.0,[0.48],True,0.00232,0.00360,9,{},False
-deterministic_mock,local,sweep,planner,mock-reference,mock-economy,mock-reference,completed,,5,0.04666666666666667,0.0,[0.04666666666666667],True,0.00104,0.00360,13,{},False
-deterministic_mock,local,sweep,verifier,mock-reference,mock-reference,mock-economy,completed,,5,0.04666666666666667,0.0,"[null, 1]",False,0.00072,0.00360,14,{},False
-deterministic_mock,local,combined,,mock-economy,mock-economy,mock-reference,completed,,22,0.059848484848484845,0.0,[],,0.00856,0.01056,32,{},False
-deterministic_mock,local,backtrack,,mock-reference,mock-economy,mock-reference,completed,,22,0.059848484848484845,0.0,[],,0.00528,0.01584,67,{},False
+mode,run_id,phase,stage,analyzer,planner,verifier,status,trial_error,case_count,quality,hallucination,proxy,proxy_passed,search_cost_usd,projected_runtime_cost_usd,cache_hits,failures,passed,cost_per_answer_usd,p50_latency_ms,p95_latency_ms
+deterministic_mock,local,reference,,mock-reference,mock-reference,mock-reference,completed,,22,0.059848484848484845,,[],,0.02816,0.02112,0,{},False,0.00096,265.033,324.666
+deterministic_mock,local,sweep,analyzer,mock-economy,mock-reference,mock-reference,completed,,5,0.04666666666666667,,[0.48],True,0.00232,0.00360,9,{},False,0.00072,229.333,516.516
+deterministic_mock,local,sweep,planner,mock-reference,mock-economy,mock-reference,completed,,5,0.04666666666666667,,[0.04666666666666667],True,0.00104,0.00360,13,{},False,0.00072,207.324,250.113
+deterministic_mock,local,sweep,verifier,mock-reference,mock-reference,mock-economy,completed,,5,0.04666666666666667,,"[null, 1]",False,0.00072,0.00360,14,{},False,0.00072,206.248,240.316
+deterministic_mock,local,combined,,mock-economy,mock-economy,mock-reference,completed,,22,0.059848484848484845,,[],,0.00856,0.01056,32,{},False,0.00048,327.791,950.152
+deterministic_mock,local,backtrack,,mock-reference,mock-economy,mock-reference,completed,,22,0.059848484848484845,,[],,0.00528,0.01584,67,{},False,0.00072,249.573,402.414

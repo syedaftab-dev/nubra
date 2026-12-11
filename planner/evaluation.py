@@ -33,7 +33,12 @@ from planner.mock_models import mock_completion
 from planner.plan_api import PlanResponse, assemble_response
 from planner.planning import DraftCitation, DraftModel, UnverifiedPlanDraft
 from planner.retrieval_eval import read_scenarios
-from planner.runtime import PlanRuntime, build_mock_runtime
+from planner.runtime import (
+    PlanRuntime,
+    build_live_runtime,
+    build_mock_runtime,
+    require_judge_permission,
+)
 from planner.verification import evidence_record, messages
 from planner.workflow import WorkflowState
 
@@ -361,10 +366,11 @@ def aggregate(rows: list[dict]) -> dict:
         unsupported = sum(row.get(f"{label}_unsupported", 0) for row in rows)
         report[f"{label}_claims"] = claims
         report[f"{label}_unsupported"] = unsupported
-        report[f"{label}_hallucination_rate"] = unsupported / claims if claims else 0.0
+        report[f"{label}_hallucination_rate"] = unsupported / claims if claims else None
+    final_rate = report["final_hallucination_rate"]
     report["gates"] = {
         "quality": report["quality"] >= 0.80,
-        "hallucination": report["final_hallucination_rate"] <= 0.05,
+        "hallucination": final_rate is not None and final_rate <= 0.05,
         "valid_schemas": report["valid_schemas"] == len(rows),
         "all_cases_completed": not failures,
         "deterministic_citations": not any(row.get("invalid_final_items", 0) for row in rows),
@@ -410,6 +416,8 @@ def mock_evaluation_completion(request: httpx.Request) -> httpx.Response:
 async def run(args: argparse.Namespace) -> bool:
     cases = load_cases(args.eval)
     settings = Settings.from_env().model_copy(update={"as_of_date": cases[0].as_of_date})
+    if not args.mock and not settings.live_processing_approved:
+        raise ValueError("Live evaluation requires confirmed processing permission.")
     namespace = f"evaluation:{args.run_id}"
     if args.output.exists():
         raise ValueError("Choose a new evaluation output directory")
@@ -423,13 +431,16 @@ async def run(args: argparse.Namespace) -> bool:
             raise ValueError("The published knowledge index is unavailable")
         budgets = RedisBudgetStore(redis, settings.total_budget_usd, namespace=namespace)
         await budgets.status()
-        runtime = build_mock_runtime(
-            settings,
-            qdrant,
-            budgets,
-            RedisRateLimiter(redis, namespace=settings.rate_limit_namespace),
-            handler=mock_evaluation_completion,
+        limiter = RedisRateLimiter(redis, namespace=settings.rate_limit_namespace)
+        runtime = (
+            build_mock_runtime(
+                settings, qdrant, budgets, limiter, handler=mock_evaluation_completion
+            )
+            if args.mock
+            else build_live_runtime(settings, qdrant, budgets, limiter)
         )
+        if not args.mock:
+            require_judge_permission(settings, runtime.gateway.registry, runtime.gateway.pipeline)
         await stack.enter_async_context(runtime.gateway)
         rows = []
         for case in cases:
@@ -437,13 +448,15 @@ async def run(args: argparse.Namespace) -> bool:
         report = aggregate(rows)
         ledger = await budgets.status()
     metadata = {
-        "mode": "deterministic_mock",
+        "mode": "deterministic_mock" if args.mock else "real",
         "split": "optimization",
         "budget_namespace": namespace,
         "fallback_disabled": True,
         "index_fingerprint": manifest.fingerprint,
         "as_of_date": settings.as_of_date.isoformat(),
-        "judge_policy": "mock literal matching and unsupported affirmative claims",
+        "judge_policy": "mock literal matching and unsupported affirmative claims"
+        if args.mock
+        else "fixed configured judge with explicit data permission",
     }
     args.output.mkdir(parents=True)
     with (args.output / "per_scenario.jsonl").open("w", encoding="utf-8") as output:
@@ -462,7 +475,10 @@ async def run(args: argparse.Namespace) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mock", required=True, action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mock", action="store_true")
+    mode.add_argument("--live", dest="mock", action="store_false")
+    parser.set_defaults(mock=False)
     parser.add_argument("--eval", type=Path, default=Path("eval/scenarios.jsonl"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--run-id", required=True)

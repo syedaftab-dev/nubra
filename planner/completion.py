@@ -120,6 +120,16 @@ class GapFinding:
     answer: str | None = None
 
 
+def _unresolved_reason(finding: GapFinding) -> str:
+    reason = "The retrieved passages conflict on this question. Applicability remains unresolved."
+    readings = " ".join(
+        f"{cite.document}, page {cite.page}, says “{cite.quote}”."
+        for cite in finding.citations
+        if cite.scoped_conflict_ids
+    )
+    return f"{reason} {readings}" if readings else reason
+
+
 def _gap_findings(
     gaps: tuple[Gap, ...], batch: VerificationBatch, supplied: dict[str, ResolvedEvidence]
 ) -> dict[str, GapFinding]:
@@ -138,7 +148,12 @@ def _gap_findings(
         if any(isinstance(cite, str) for cite in bound):
             continue
         anchors = {(cite.source_hash, cite.page) for cite in citations}
-        if verdict.verdict == "unsettled" and len(anchors) >= 2:
+        scoped_ids = {key for cite in citations for key in cite.scoped_conflict_ids}
+        scoped_pair = all(
+            len({cite.source_hash for cite in citations if key in cite.scoped_conflict_ids}) >= 2
+            for key in scoped_ids
+        )
+        if verdict.verdict == "unsettled" and len(anchors) >= 2 and scoped_pair:
             findings[gap.id] = GapFinding(citations, unsettled=True)
         elif verdict.verdict == "answered" and verdict.answer and citations:
             findings[gap.id] = GapFinding(citations, answer=verdict.answer)
@@ -297,7 +312,7 @@ async def verify_and_repair(
                 UnresolvedQuestion(
                     gap.element_ids,
                     gap.question,
-                    "The retrieved passages conflict on this question. Applicability remains unresolved.",
+                    _unresolved_reason(finding),
                     "unsettled",
                     finding.citations,
                 )

@@ -51,12 +51,17 @@ class OpenQuestion(ResponseModel):
     why_unclear: str
 
 
+class ModelUsage(ResponseModel):
+    step: Stage
+    model: str
+
+
 class PlanUsage(ResponseModel):
     cost_usd: Money
     input_tokens: int
     output_tokens: int
     latency_ms: float
-    models: dict[Stage, str]
+    models: tuple[ModelUsage, ...]
 
 
 class PlanResponse(ResponseModel):

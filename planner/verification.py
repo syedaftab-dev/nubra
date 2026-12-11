@@ -18,7 +18,7 @@ from planner.analyzer import ElementId
 from planner.citations import CheckedItem, CitationCheck
 from planner.gateway import Message, ModelGateway
 from planner.gateway.contracts import GatewayError
-from planner.pipeline import PipelineState
+from planner.pipeline import PipelineState, count_evidence_tokens
 from planner.planning import (
     DraftCitation,
     DraftModel,
@@ -27,6 +27,7 @@ from planner.planning import (
     Text,
     UnverifiedPlanDraft,
 )
+from planner.quote_matching import source_display_text
 from planner.retrieval import EvidenceFilter, Retriever
 
 VERIFIER_PROMPT = """Evaluate the supplied data record using only its cited passages and gap
@@ -116,6 +117,12 @@ async def probe_gaps(
     timer = asyncio.timeout(remaining)
     try:
         async with timer:
+            remaining_tokens = None
+            if state.evidence_token_limit is not None:
+                used = await count_evidence_tokens(
+                    retriever, (item.evidence for item in supplied.values())
+                )
+                remaining_tokens = max(0, state.evidence_token_limit - used)
             for gap, query in requests:
                 if query not in cache:
                     hits = await retriever.search(query, mode="hybrid", limit=3, filters=filters)
@@ -124,6 +131,11 @@ async def probe_gaps(
                         item = resolver.annotate(hit, as_of=resolved.as_of)
                         if item.status in INACTIVE_STATUSES or hit.chunk_id in ids:
                             continue
+                        if hit.chunk_id not in supplied and remaining_tokens is not None:
+                            tokens = await count_evidence_tokens(retriever, (hit,))
+                            if tokens > remaining_tokens:
+                                continue
+                            remaining_tokens -= tokens
                         supplied.setdefault(hit.chunk_id, item)
                         ids.append(hit.chunk_id)
                         if len(ids) == 3:
@@ -153,10 +165,12 @@ def evidence_record(item: ResolvedEvidence) -> dict:
         "page": hit.page,
         "page_basis": hit.page_basis,
         "section": hit.section,
-        "text": hit.trusted_text,
+        "text": source_display_text(hit.trusted_text, hit.document_id, hit.page),
         "text_source": hit.text_source,
         "qa_status": hit.qa_status,
         "status": item.status,
+        "scoped_passages": item.scoped_passages(),
+        "quote_scope_records": item.scope_records(),
         "authority_rank": hit.authority_rank,
         "content_type": hit.content_type,
         "effective": item.effective_date.isoformat() if item.effective_date else None,

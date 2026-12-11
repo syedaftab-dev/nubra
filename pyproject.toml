@@ -20,6 +20,9 @@ dependencies = [
     "structlog>=25,<27",
 ]
 
+[project.scripts]
+optimize = "planner.cli:optimize_main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.4,<10",

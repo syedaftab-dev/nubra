@@ -1,13 +1,11 @@
 """Deterministic citation checks against the exact evidence supplied to a model."""
 
-import re
 from dataclasses import dataclass
 from typing import Literal
-from unicodedata import normalize as unicode_normalize
 
-from planner.amendments import INACTIVE_STATUSES, ResolvedEvidence
+from planner.amendments import INACTIVE_STATUSES, ResolvedEvidence, quote_status
 from planner.analyzer import ElementId
-from planner.documents import OCR_OVERRIDES, normalize
+from planner.documents import OCR_OVERRIDES
 from planner.planning import (
     DraftCitation,
     NotAllowedItem,
@@ -15,6 +13,8 @@ from planner.planning import (
     PlanItem,
     UnverifiedPlanDraft,
 )
+from planner.quote_matching import quote_spans
+from planner.quote_matching import quote_text as _quote_text
 
 Item = PlanItem | NotAllowedItem | OpenQuestion
 IssueCode = Literal[
@@ -25,7 +25,6 @@ IssueCode = Literal[
     "missing_citations",
     "missing_element_coverage",
 ]
-TYPOGRAPHY = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
 
 
 @dataclass(frozen=True)
@@ -38,6 +37,7 @@ class Citation:
     quote: str
     source_hash: str
     text_source: str
+    scoped_conflict_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -61,21 +61,8 @@ class CitationCheck:
     issues: tuple[ValidationIssue, ...]
 
 
-def _quote_text(value: str) -> str:
-    # Retain case, signs, digits and punctuation. Only normalize presentation differences.
-    return " ".join(normalize(unicode_normalize("NFC", value).translate(TYPOGRAPHY)).split())
-
-
 def _contains_quote(text: str, quote: str) -> bool:
-    if not 6 <= len(quote.split()) <= 40:
-        return False
-    before = r"(?<!\w)" if quote[0].isalnum() else ""
-    after = r"(?!\w)" if quote[-1].isalnum() else ""
-    if quote[0].isdigit():
-        before += r"(?<![+\-−])(?<!\d[.,])"
-    if quote[-1].isdigit():
-        after += r"(?![.,]\d|[%‰])"
-    return re.search(before + re.escape(quote) + after, text) is not None
+    return 6 <= len(quote.split()) <= 40 and bool(quote_spans(text, quote))
 
 
 def bind_citation(
@@ -85,11 +72,13 @@ def bind_citation(
     if entry is None:
         return "unknown_evidence"
     hit = entry.evidence
+    scoped_ids = {scope.record_id for scope in entry.quote_scopes}
     scoped_uncertainty = any(
         rel.role == "target"
         and rel.state == "effective"
         and rel.amendment.kind == "amended_part"
         and rel.scope == "possible"
+        and rel.amendment.id not in scoped_ids
         for rel in entry.relationships
     )
     if (
@@ -104,8 +93,17 @@ def bind_citation(
         or (current_rule and scoped_uncertainty)
     ):
         return "inactive_evidence"
-    if not _contains_quote(_quote_text(hit.trusted_text), _quote_text(citation.quote)):
+    text, quote = entry.citation_text(), _quote_text(citation.quote)
+    spans = quote_spans(text, quote) if 6 <= len(quote.split()) <= 40 else ()
+    if not spans:
         return "quote_mismatch"
+    disputed = tuple(
+        scope.record_id
+        for scope in entry.quote_scopes
+        if scope.kind == "conflict" and scope.overlaps(spans)
+    )
+    if current_rule and (disputed or quote_status(entry, spans) in INACTIVE_STATUSES):
+        return "inactive_evidence"
     return Citation(
         hit.chunk_id,
         hit.document_name,
@@ -115,6 +113,7 @@ def bind_citation(
         citation.quote,
         hit.source_hash,
         hit.text_source,
+        disputed,
     )
 
 

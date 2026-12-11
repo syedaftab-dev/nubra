@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from qdrant_client import AsyncQdrantClient
@@ -50,6 +51,63 @@ def resolve_mock_registry(registry: ModelRegistry) -> RuntimeRegistry:
             {ref[2:-1]: f"local-fixture-{ref[2:-1]}" for ref in model.extra_headers.values()}
         )
     return resolve_registry(registry, environ)
+
+
+def approved_live_registry(settings: Settings, models: ModelRegistry) -> RuntimeRegistry:
+    if not settings.live_processing_approved:
+        raise ValueError("Live inference requires confirmed processing permission.")
+    registry = resolve_registry(models)
+    if not registry.models:
+        raise ValueError("No configured model has a valid credential.")
+    if not settings.live_billing_approved and any(
+        model.config.price_per_million_tokens.input or model.config.price_per_million_tokens.output
+        for model in registry.models.values()
+    ):
+        raise ValueError("Nonzero-price model requires explicit billing approval.")
+    return registry
+
+
+def build_live_runtime(
+    settings: Settings, qdrant: AsyncQdrantClient, budgets: BudgetStore, limiter: RateLimiter
+) -> PlanRuntime:
+    models = load_model_registry(settings.model_registry_path)
+    registry = approved_live_registry(settings, models)
+    selection = read_selection(settings.model_selected_path)
+    if selection is not None and selection.mode == "deterministic_mock":
+        selection = None
+    pipeline = load_pipeline(settings.model_pipeline_path, models, selection=selection)
+    for stage in ("analyzer", "planner", "verifier", "judge"):
+        if pipeline.route(stage).model not in registry.models:
+            raise ValueError(f"Configured {stage} model is unavailable.")
+    gateway = ModelGateway(
+        registry,
+        budgets,
+        limiter,
+        pipeline=pipeline,
+        configured_live_models=frozenset(registry.models),
+    )
+    retriever = Retriever(qdrant, LocalEmbeddings(Path("data/processed/models")))
+    return PlanRuntime(
+        compile_workflow(settings, gateway, retriever, AmendmentResolver.load()),
+        gateway,
+        asyncio.Semaphore(settings.max_inflight),
+        retriever,
+    )
+
+
+def require_judge_permission(
+    settings: Settings, registry: RuntimeRegistry, pipeline: PipelineConfig
+) -> None:
+    judge = registry.models.get(pipeline.route("judge").model)
+    if judge is None:
+        raise ValueError("Fixed judge is unavailable.")
+    if (
+        urlsplit(judge.base_url).hostname not in {"localhost", "127.0.0.1", "::1"}
+        and not settings.live_evaluation_approved
+    ):
+        raise ValueError(
+            "External evaluation requires explicit permission to process gold rubrics."
+        )
 
 
 def build_mock_runtime(

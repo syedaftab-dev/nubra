@@ -7,7 +7,7 @@ uv run python -m planner.cli models check
 uv run --env-file .env python -m planner.cli models check --live --model router-flint
 ```
 
-The first command checks configuration without network calls. The second verifies the account and zero-price model listing before sending a fixed synthetic JSON prompt. It uses a maximum of one attempt per model, five models per invocation, a 128-token output cap, and process-local accounting. Inherited environment variables take precedence over `.env` when uv loads the file. The live gateway accepts only its fixed synthetic task and verified zero-price routes. Regulatory inference requires separate authorization and the distributed controls from the delivery plan.
+The first command checks configuration without network calls. The second verifies the account and zero-price model listing before sending a fixed synthetic JSON prompt. It uses a maximum of one attempt per model, five models per invocation, a 128-token output cap, and process-local accounting. Inherited environment variables take precedence over `.env` when uv loads the file. The probe retains its restricted synthetic task. Operator-approved deployments support arbitrary configured Chat Completions and Messages endpoints through the same gateway. PLAN_MODE=live requires LIVE_PROCESSING_APPROVED=true and Redis accounting. Nonzero tariffs require LIVE_BILLING_APPROVED=true. An external judge also requires LIVE_EVALUATION_APPROVED=true because it receives the rubric. These approvals remain disabled during submission verification.
 
 ## Provider verification
 

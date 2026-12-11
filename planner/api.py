@@ -27,7 +27,7 @@ from planner.gateway.redis_budget import RedisBudgetStore
 from planner.gateway.redis_rate import RedisRateLimiter
 from planner.infrastructure import Infrastructure, create_qdrant_client, create_redis_client
 from planner.plan_api import LedgerUsage, PlanRequest, PlanResponse, assemble_response
-from planner.runtime import PlanRuntime, build_mock_runtime
+from planner.runtime import PlanRuntime, build_live_runtime, build_mock_runtime
 
 log = structlog.wrap_logger(
     structlog.PrintLogger(),
@@ -61,7 +61,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         config = settings if settings is not None else Settings.from_env()
-        if config.plan_mode == "live":
+        if config.plan_mode == "live" and not config.live_processing_approved:
             raise RuntimeError(
                 "External regulatory inference requires confirmed processing permission."
             )
@@ -78,9 +78,10 @@ def create_app(
             app.state.settings = config
             app.state.budget_store = budgets
             runtime = None
-            if config.plan_mode == "mock":
+            if config.plan_mode in {"mock", "live"}:
                 limiter = RedisRateLimiter(redis, namespace=config.rate_limit_namespace)
-                runtime = mock_runtime_factory(config, qdrant, budgets, limiter)
+                factory = mock_runtime_factory if config.plan_mode == "mock" else build_live_runtime
+                runtime = factory(config, qdrant, budgets, limiter)
                 if config.workers > 1 and not (
                     isinstance(runtime.gateway.budgets, RedisBudgetStore)
                     and isinstance(runtime.gateway.limiter, RedisRateLimiter)

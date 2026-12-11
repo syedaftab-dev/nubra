@@ -42,7 +42,12 @@ from planner.infrastructure import create_qdrant_client, create_redis_client
 from planner.knowledge import KNOWLEDGE_COLLECTION, fingerprint, published_manifest
 from planner.mock_models import mock_wire
 from planner.retrieval import Retriever
-from planner.runtime import PlanRuntime, resolve_mock_registry
+from planner.runtime import (
+    PlanRuntime,
+    approved_live_registry,
+    require_judge_permission,
+    resolve_mock_registry,
+)
 from planner.verification import VerificationBatch
 from planner.workflow import WorkflowState, compile_workflow
 
@@ -430,10 +435,6 @@ def publish_selection(
 async def run_optimizer(args: Namespace) -> dict:
     if not args.budget_usd.is_finite() or args.budget_usd <= 0 or not 0.8 <= args.min_quality <= 1:
         raise ValueError("Use a positive search budget and a quality gate from 0.80 to 1.00")
-    if not args.mock:
-        raise ValueError(
-            "Use --mock. Live optimization requires verified routes and data-processing permission."
-        )
     if not fullmatch(r"[A-Za-z0-9_-]{1,70}", args.run_id):
         raise ValueError("Use an alphanumeric run ID with optional underscores or hyphens")
     cases = load_cases(args.eval)
@@ -448,7 +449,13 @@ async def run_optimizer(args: Namespace) -> dict:
             "max_cost_per_request_usd": config.max_case_cost_usd,
         }
     )
-    registry = resolve_mock_registry(config.models)
+    registry = (
+        resolve_mock_registry(config.models)
+        if args.mock
+        else approved_live_registry(settings, config.models)
+    )
+    if not args.mock:
+        require_judge_permission(settings, registry, config.pipeline)
     quota = {}
     unavailable = {}
     for stage in (*STAGES, "judge"):
@@ -469,7 +476,7 @@ async def run_optimizer(args: Namespace) -> dict:
 
     namespace = f"optimizer:{args.run_id}"
     metadata = {
-        "mode": "deterministic_mock",
+        "mode": "deterministic_mock" if args.mock else "real",
         "run_id": args.run_id,
         "budget_namespace": namespace,
         "fallback_disabled": True,
@@ -501,7 +508,10 @@ async def run_optimizer(args: Namespace) -> dict:
                 RedisRateLimiter(redis, namespace=settings.rate_limit_namespace),
                 transport=httpx.MockTransport(
                     lambda request: mock_wire(request, mock_evaluation_completion)
-                ),
+                )
+                if args.mock
+                else None,
+                configured_live_models=frozenset() if args.mock else frozenset(registry.models),
                 index_fingerprint=manifest.fingerprint,
                 as_of=settings.as_of_date.isoformat(),
             )
@@ -576,6 +586,9 @@ async def run_optimizer(args: Namespace) -> dict:
                     )
                 ),
                 "projected_runtime_cost_usd": str(trial.cost),
+                "cost_per_answer_usd": str(trial.cost / len(trial.rows)) if trial.rows else None,
+                "p50_latency_ms": trial.report.get("p50_latency_ms"),
+                "p95_latency_ms": trial.report.get("p95_latency_ms"),
                 "cache_hits": sum(row["cache_hits"] for row in trial.rows),
                 "failures": json.dumps(
                     {row["id"]: row["error"] for row in trial.rows if "error" in row}
@@ -647,5 +660,5 @@ async def run_optimizer(args: Namespace) -> dict:
         }
         report = json.loads(json.dumps(report, default=str, allow_nan=False))
         atomic_text(args.output / "before_after.json", json.dumps(report, indent=2) + "\n")
-        publish_selection(selected_path, result, mode="deterministic_mock")
+        publish_selection(selected_path, result, mode="deterministic_mock" if args.mock else None)
         return report

@@ -36,6 +36,7 @@ def evaluated(scenario, combination, *, gate_quality):
         "id": scenario.id,
         "schema_valid": True,
         "gc_applicable": True,
+        "final_claims": 1,
         "quality": gate_quality,
         "kp": gate_quality,
         "gc": gate_quality,

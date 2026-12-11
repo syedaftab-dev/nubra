@@ -1,0 +1,32 @@
+# Fixed synthetic fixture only. These rates describe the allowed no-charge calls.
+models:
+  - id: groq-qwen38-fixture
+    api: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: qwen/qwen3.8-27b
+    price_per_million_tokens: {input: 0, output: 0}
+    context_window: 131072
+    max_output_tokens: 900
+    extra_body: {reasoning_effort: "none"}
+    limits: {requests_per_minute: 1, tokens_per_minute: 8000, requests_per_day: 3}
+  - id: cloudflare-llama31-fixture
+    api: openai
+    base_url: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1
+    api_key_env: CLOUDFLARE_API_KEY
+    model: "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
+    price_per_million_tokens: {input: 0, output: 0}
+    context_window: 32000
+    max_output_tokens: 900
+    limits: {requests_per_minute: 1, tokens_per_minute: 8000, requests_per_day: 1}
+  - id: groq-oss20-fixture
+    api: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: openai/gpt-oss-20b
+    price_per_million_tokens: {input: 0, output: 0}
+    context_window: 131072
+    max_output_tokens: 900
+    max_tokens_param: max_completion_tokens
+    extra_body: {reasoning_effort: low}
+    limits: {requests_per_minute: 1, tokens_per_minute: 8000, requests_per_day: 3}

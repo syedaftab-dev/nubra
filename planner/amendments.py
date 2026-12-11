@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -18,7 +19,12 @@ from planner.analyzer import ElementId
 from planner.documents import Source
 from planner.gateway.contracts import GatewayError
 from planner.knowledge import Evidence
-from planner.pipeline import PipelineState
+from planner.pipeline import (
+    GAP_EVIDENCE_RESERVE,
+    PipelineState,
+    count_evidence_tokens,
+)
+from planner.quote_matching import quote_spans, quote_text, source_quote_text
 from planner.retrieval import Retriever
 
 Status = Literal[
@@ -39,6 +45,11 @@ class Anchor(BaseModel):
     quote: str | None = Field(default=None, repr=False)
 
 
+class ScopeAnchor(Anchor):
+    quote: str = Field(min_length=1, repr=False)
+    role: Literal["disputed", "contrasting", "companion", "affected", "authoritative"]
+
+
 class Amendment(BaseModel):
     id: str
     source: str
@@ -50,12 +61,22 @@ class Amendment(BaseModel):
     effective: date | None
     evidence: tuple[Anchor, ...] = ()
     review_status: str
+    scope_review_status: Literal["proposed", "human_approved"] = "proposed"
+    scope_anchor_quotes: tuple[ScopeAnchor, ...] = ()
+    scope_source_hashes: dict[str, str] = Field(default_factory=dict)
+    scope_bindings: dict[str, tuple[str, ...]] = Field(default_factory=dict)
 
 
 class Conflict(BaseModel):
     id: str
     anchors: tuple[Anchor, ...] = Field(min_length=2)
     review_status: str
+    resolution_policy: str | None = None
+    scope_review_status: Literal["proposed", "human_approved"] = "proposed"
+    scope_anchor_quotes: tuple[ScopeAnchor, ...] = ()
+    scope_source_hashes: dict[str, str] = Field(default_factory=dict)
+    scope_bindings: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    scope_effect: Literal["conflict", "clarification", "overlap"] = "conflict"
 
 
 class Registry(BaseModel):
@@ -79,6 +100,135 @@ class ResolvedEvidence:
     effective_date: date | None
     relationships: tuple[Relationship, ...]
     conflict_ids: tuple[str, ...]
+    quote_scopes: tuple[QuoteScope, ...] = ()
+
+    def scoped_passages(self) -> list[dict[str, str]]:
+        text = self.citation_text()
+        return [
+            {
+                "record_id": record.record_id,
+                "status": "unresolved" if record.kind == "conflict" else "amended",
+                "quote": text[start:end],
+            }
+            for record in self.quote_scopes
+            for start, end in record.spans
+        ]
+
+    def scope_records(self) -> list[str]:
+        return [record.record_id for record in self.quote_scopes]
+
+    def citation_text(self) -> str:
+        return source_quote_text(
+            self.evidence.trusted_text, self.evidence.document_id, self.evidence.page
+        )
+
+
+@dataclass(frozen=True)
+class QuoteScope:
+    record_id: str
+    kind: Literal["conflict", "amendment"]
+    spans: tuple[tuple[int, int], ...]
+
+    def overlaps(self, citations: tuple[tuple[int, int], ...]) -> bool:
+        return any(
+            left < end and start < right for left, right in self.spans for start, end in citations
+        )
+
+
+def quote_status(item: ResolvedEvidence, spans: tuple[tuple[int, int], ...]) -> Status:
+    if item.status in INACTIVE_STATUSES or not spans:
+        return item.status
+    matched = [scope for scope in item.quote_scopes if scope.overlaps(spans)]
+    if any(record.kind == "amendment" for record in matched):
+        return "amended"
+    scoped = {scope.record_id for scope in item.quote_scopes}
+    if (
+        matched
+        or set(item.conflict_ids) - scoped
+        or any(
+            rel.role == "target"
+            and rel.state == "effective"
+            and rel.amendment.kind == "amended_part"
+            and rel.amendment.id not in scoped
+            for rel in item.relationships
+        )
+    ):
+        return "ambiguous"
+    if (
+        item.status == "review_required"
+        or item.evidence.regulatory_status == "review_required"
+        or item.evidence.document_status == "revision_status_unverified"
+    ):
+        return "review_required"
+    return "candidate"
+
+
+def _quote_scope(hit: Evidence, record: Amendment | Conflict) -> QuoteScope | None:
+    if record.review_status != "human_approved" or record.scope_review_status != "human_approved":
+        return None
+    conflict = isinstance(record, Conflict)
+    effect = record.scope_effect if conflict else "amendment"
+    roles = {"disputed", "contrasting"} if effect == "conflict" else {"affected"}
+    if (
+        record.scope_source_hashes
+        and record.scope_source_hashes.get(hit.document_id) != hit.source_hash
+    ):
+        return None
+    if record.scope_source_hashes and any(
+        not record.scope_bindings.get(
+            hashlib.sha256(
+                f"{anchor.document_id}:{anchor.page}:{quote_text(anchor.quote)}".encode()
+            ).hexdigest()
+        )
+        for anchor in record.scope_anchor_quotes
+    ):
+        return None
+    if effect == "overlap":
+        return QuoteScope(record.id, "conflict", ())
+    if effect == "clarification" and not {"affected", "authoritative"} <= {
+        a.role for a in record.scope_anchor_quotes
+    }:
+        return None
+    present_roles = {anchor.role for anchor in record.scope_anchor_quotes}
+    if effect == "conflict" and not (
+        "disputed" in present_roles and present_roles & {"contrasting", "authoritative"}
+    ):
+        return None
+    if effect != "conflict" and not roles <= present_roles:
+        return None
+    if not conflict and not any(
+        anchor.role == "affected" and _at_anchor(hit, anchor)
+        for anchor in record.scope_anchor_quotes
+    ):
+        return None
+    text = source_quote_text(hit.trusted_text, hit.document_id, hit.page)
+    spans = set()
+    for anchor in record.scope_anchor_quotes:
+        if not _at_anchor(hit, anchor) or anchor.role not in roles:
+            continue
+        phrase = quote_text(anchor.quote)
+        exact = quote_spans(text, phrase)
+        binding_key = hashlib.sha256(
+            f"{anchor.document_id}:{anchor.page}:{phrase}".encode()
+        ).hexdigest()
+        if hit.chunk_id in record.scope_bindings.get(binding_key, ()) and not exact:
+            return None
+        spans.update(exact)
+        if exact:
+            continue
+        # Protect a clause fragment split by the existing chunk boundary.
+        words = phrase.split()
+        for size in range(len(words) - 1, 2, -1):
+            prefix, suffix = " ".join(words[:size]), " ".join(words[-size:])
+            if text.endswith(prefix):
+                spans.add((len(text) - len(prefix), len(text)))
+                break
+            if text.startswith(suffix):
+                spans.add((0, len(suffix)))
+                break
+    return QuoteScope(
+        record.id, "conflict" if effect == "conflict" else "amendment", tuple(sorted(spans))
+    )
 
 
 @dataclass(frozen=True)
@@ -140,8 +290,10 @@ def _at_anchor(hit: Evidence, anchor: Anchor) -> bool:
 def _anchor_rank(hit: Evidence, anchor: Anchor) -> tuple[bool, bool]:
     phrase_found = bool(
         anchor.quote
-        and " ".join(anchor.quote.split()).casefold()
-        in " ".join(hit.trusted_text.split()).casefold()
+        and quote_spans(
+            source_quote_text(hit.trusted_text, hit.document_id, hit.page).casefold(),
+            quote_text(anchor.quote).casefold(),
+        )
     )
     section_found = bool(anchor.section and _section(hit.section) == _section(anchor.section))
     return phrase_found, section_found
@@ -168,6 +320,9 @@ class AmendmentResolver:
             self._check_pages(edge.target, edge.target_pages)
         for conflict in registry.conflicts:
             for anchor in conflict.anchors:
+                self._check_pages(anchor.document_id, (anchor.page,))
+        for record in (*registry.amendments, *registry.conflicts):
+            for anchor in record.scope_anchor_quotes:
                 self._check_pages(anchor.document_id, (anchor.page,))
 
     @classmethod
@@ -264,7 +419,17 @@ class AmendmentResolver:
                 rel.amendment.kind == "amended_part" for rel in effective_targets
             ):
                 status = "ambiguous"
-        return ResolvedEvidence(hit, status, effective, tuple(relationships), conflict_ids)
+        scoped_records = [
+            conflict for conflict in self.registry.conflicts if conflict.id in conflict_ids
+        ] + [
+            rel.amendment
+            for rel in relationships
+            if rel.role == "target"
+            and rel.state == "effective"
+            and rel.amendment.kind != "superseded_whole"
+        ]
+        scopes = tuple(scope for record in scoped_records if (scope := _quote_scope(hit, record)))
+        return ResolvedEvidence(hit, status, effective, tuple(relationships), conflict_ids, scopes)
 
     def _conflict_context(
         self, conflict: Conflict, chunks: dict[str, ResolvedEvidence]
@@ -297,6 +462,10 @@ class AmendmentResolver:
         self, state: PipelineState, retriever: Retriever, as_of: date, limit: int
     ) -> ResolvedContext:
         chunks = {hit.chunk_id: self.annotate(hit, as_of=as_of) for hit in state.evidence.chunks}
+        remaining_tokens = None
+        if state.evidence_token_limit is not None:
+            used = await count_evidence_tokens(retriever, state.evidence.chunks)
+            remaining_tokens = max(0, state.evidence_token_limit - used - GAP_EVIDENCE_RESERVE)
         by_element = {key: list(ids) for key, ids in state.evidence.by_element.items()}
         relation_elements: dict[str, set[ElementId]] = defaultdict(set)
         conflict_elements: dict[str, set[ElementId]] = defaultdict(set)
@@ -326,7 +495,20 @@ class AmendmentResolver:
             requests.extend((priority, anchor, elements) for anchor in locators)
         for conflict in self.registry.conflicts:
             if elements := conflict_elements.get(conflict.id):
-                requests.extend((1, anchor, elements) for anchor in conflict.anchors)
+                approved_sides = {
+                    (anchor.document_id, anchor.page, anchor.quote)
+                    for anchor in conflict.scope_anchor_quotes
+                    if conflict.scope_review_status == "human_approved"
+                    and conflict.review_status == "human_approved"
+                    and anchor.role in {"disputed", "contrasting"}
+                }
+                for anchor in conflict.anchors:
+                    priority = (
+                        -1
+                        if (anchor.document_id, anchor.page, anchor.quote) in approved_sides
+                        else 1
+                    )
+                    requests.append((priority, anchor, elements))
 
         fetched: dict[tuple[str, int], list[ResolvedEvidence]] = {}
         added = 0
@@ -365,13 +547,19 @@ class AmendmentResolver:
                     item.evidence.chunk_id,
                 )
 
-            selected = min(seed, key=rank)
-            key = selected.evidence.chunk_id
-            if key not in chunks:
-                chunks[key] = selected
-                added += 1
-            for element_id in elements:
-                by_element[element_id].append(key)
+            for selected in sorted(seed, key=rank):
+                key = selected.evidence.chunk_id
+                if key not in chunks:
+                    if remaining_tokens is not None:
+                        tokens = await count_evidence_tokens(retriever, (selected.evidence,))
+                        if tokens > remaining_tokens:
+                            continue
+                        remaining_tokens -= tokens
+                    chunks[key] = selected
+                    added += 1
+                for element_id in elements:
+                    by_element[element_id].append(key)
+                break
 
         return ResolvedContext(
             as_of,
