@@ -61,7 +61,9 @@ Answer the specific decision or procedural detail the scenario asks for. Disting
 to contact someone or request an exception from approval, an entitlement, or an obligation.
 When the evidence only establishes how to request an exception, keep that limited fact separate.
 Identify the requested criteria, documentation, or timing that the supplied sources omit.
-Do not present a request mechanism as an answer about the outcome of the request."""
+If the scenario asks only about missing procedure details, describe the request mechanism as
+context in the open question's why_unclear. Cite the relevant passage there. Do not present a
+request mechanism as an answer about the outcome of the request."""
 )
 
 

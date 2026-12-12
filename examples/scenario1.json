@@ -1,0 +1,54 @@
+{
+  "plan": [
+    {
+      "step": "Collect static IP addresses from tech-savvy retail clients and obtain a signed undertaking confirming their programming qualifications and lack of recourse.",
+      "why": "The regulatory framework mandates that clients provide a static IP mapped to API keys and sign an undertaking regarding their tech-savvy status and grievance waiver.",
+      "citations": [
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 2,
+          "quote": "clients must mandatorily provide the stockbroker with a static IP address(es) which will be mapped to the API Keys"
+        }
+      ]
+    }
+  ],
+  "not_allowed": [
+    {
+      "what": "Providing static IP access to retail clients who do not qualify as tech-savvy retail investors developing their own algos.",
+      "alternative": "Restrict static IP access exclusively to verified tech-savvy retail investors who develop their own algorithms using programming knowledge.",
+      "citations": [
+        {
+          "document": "12_NSE_2026-11-20_Static-IP-Undertaking.pdf",
+          "page": 2,
+          "quote": "Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail clients who do not fall under the category of ‘Tech-savvy Retail Investors’"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "question": "Are below-threshold client-developed algos exempt from individual registration, or do they require a generic algo ID registration?",
+      "why_unclear": "The retrieved passages conflict on this question. Applicability remains unresolved. 03_NSE_2025-05-05_Implementation-Standards.pdf, page 3, says “wouldn't require registration with the Exchange”. 11_NSE_2026-04-30_Trading-Software-Circular.pdf, page 42, says “such orders tagged as algos by the client would require registration with the Exchange”."
+    }
+  ],
+  "usage": {
+    "cost_usd": 0.0,
+    "input_tokens": 20167,
+    "output_tokens": 1649,
+    "latency_ms": 169193.55,
+    "models": [
+      {
+        "step": "analyzer",
+        "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "step": "planner",
+        "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "step": "verifier",
+        "model": "gemini-3.5-flash-lite"
+      }
+    ]
+  }
+}

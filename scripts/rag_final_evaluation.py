@@ -359,7 +359,7 @@ async def main(
         and datetime.now(UTC) < GEMINI_RESET
     ):
         raise ValueError("The authorized Gemini 3.8 reset has not occurred")
-    folder = ROOT / (planner if version == "v1" else f"{planner}-v2")
+    folder = ROOT / (planner if version == "v1" else f"{planner}-{version}")
     folder.mkdir(parents=True, exist_ok=True)
     rows = [
         json.loads(line) for line in AS_OF_PATH.read_text(encoding="utf-8").splitlines() if line

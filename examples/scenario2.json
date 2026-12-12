@@ -1,0 +1,42 @@
+{
+  "plan": [
+    {
+      "step": "Register as a Research Analyst and maintain a detailed research report for each black box algorithm.",
+      "why": "The research analyst must register and maintain reports for hidden-logic strategies because users cannot see internal workings.",
+      "citations": [
+        {
+          "document": "01_SEBI_2025-02-04_Retail-Algo-Framework.pdf",
+          "page": 5,
+          "quote": "Black box Algos are Algos where the user cannot see the internal workings and rationale of the Algo or an Algo where the logic is not known to the user"
+        }
+      ]
+    }
+  ],
+  "not_allowed": [],
+  "open_questions": [
+    {
+      "question": "What are the specific fee structures, geographic jurisdictions, and asset classes applicable to the automated strategy?",
+      "why_unclear": "The provided evidence passages do not contain information regarding specific fee structures, geographic jurisdictions outside the exchange framework, or asset classes traded."
+    }
+  ],
+  "usage": {
+    "cost_usd": 0.0,
+    "input_tokens": 12645,
+    "output_tokens": 1142,
+    "latency_ms": 178730.347,
+    "models": [
+      {
+        "step": "analyzer",
+        "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "step": "planner",
+        "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "step": "verifier",
+        "model": "gemini-3.5-flash-lite"
+      }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "plan": [],
+  "not_allowed": [
+    {
+      "what": "Placing orders for users through a broker API using one shared API key without SEBI registration or unique client-specific mapping is prohibited.",
+      "alternative": "The fintech app must act as an empanelled algo provider where access is provided through a unique vendor API key and whitelisted IP, ensuring identification and traceability of each end user investor.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 46,
+          "quote": "Trading Member shall not permit open APIs and allow access only through a unique vendor client specific API key and static IP whitelisted by the broker to ensure identification and traceability of the end user"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "question": "What is the exact empanelment and vendor registration procedure required for the unregistered fintech app to operate as an approved algo provider through the broker?",
+      "why_unclear": "The supplied documents mention empanelment criteria and vendor roles but do not detail the exact application steps required for this specific fintech app's service scope."
+    }
+  ],
+  "usage": {
+    "cost_usd": 0.0,
+    "input_tokens": 15604,
+    "output_tokens": 980,
+    "latency_ms": 180039.921,
+    "models": [
+      {
+        "step": "analyzer",
+        "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "step": "planner",
+        "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "step": "verifier",
+        "model": "gemini-3.5-flash-lite"
+      }
+    ]
+  }
+}

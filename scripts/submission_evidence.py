@@ -163,16 +163,25 @@ def main():
         f"25 parallel live API calls: {int(real_concurrency.get('200', 0))}/25 successful "
         f"({int(real_concurrency.get('200', 0)) / 25:.0%}); statuses {real_concurrency}; p50/p95 {audit['latency_p50_s']:.2f}/"
         f"{audit['latency_p95_s']:.2f}s; ledger token delta {totals:,}. "
-        f"Gateway log: {audit['attempts']['model_attempts']} attempts, {audit['attempts']['retried_failed_attempts']} failed attempts followed by retries, {audit['attempts']['stages_with_model_switch']} stage model switches."
+        f"Gateway log: {audit['attempts']['model_attempts']} attempts, {audit['attempts']['retried_failed_attempts']} failed attempts followed by retries, {audit['attempts']['stages_with_model_switch']} stage model switches. "
+        f"Reported tokens were {audit['attempts']['reported_input_tokens']:,} input and {audit['attempts']['reported_output_tokens']:,} output. "
+        f"Confirmed free-route spend was USD {audit['ledger_after']['confirmed_usd'] - audit['ledger_before']['confirmed_usd']:.2f}."
         if audit
         else "The live 25-request run has no saved measurement yet."
     )
+    if real_concurrency.get("504") == 25:
+        concurrency += (
+            " All 25 reached the 600-second deadline while sharing the configured one-request-per-minute Flash-Lite allowance. "
+            "Even three model calls each require at least 75 admissions. The measured live configuration failed the 25-way completion requirement."
+        )
     questions = s17.get("answer", {}).get("open_questions", [])
     outcome = (
         "Rerun open question: " + questions[0]["question"] + " " + questions[0]["why_unclear"]
         if questions
         else f"Rerun status: {s17.get('error', 'saved without an open question' if s17 else 'pending')}."
     )
+    if questions and s17["answer"].get("plan"):
+        outcome += " The rerun also retained a separate step advising the client to contact the broker."
     analysis = (
         "S17 asked about documents, approval timing and the evidence threshold for a second static-IP change. "
         "v1 Flash-Lite presented the request mechanism as a plan step using doc_11 p41. The passage permits contacting "
@@ -278,7 +287,7 @@ def main():
         ),
         (
             "Pipeline rationale, real wrong answer and live load audit",
-            bool(audit),
+            real_concurrency.get("200") == 25 and bool(judged_s17.get("status") == "judged"),
             concurrency,
             "writeup_inputs.md",
         ),

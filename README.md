@@ -18,6 +18,26 @@ Docker Engine with Compose v2 and the supplied corpus in `data/raw/` are require
 
 Recorded live responses, when available, are linked in [assignment examples](examples/README.md). The API returns `plan`, `not_allowed`, `open_questions` and `usage`, with citations containing the document, physical page and quoted passage.
 
+<!-- live-response-example -->
+
+A plan step returned by the live API (excerpt):
+
+```json
+{
+  "step": "Collect static IP addresses from tech-savvy retail clients and obtain a signed undertaking confirming their programming qualifications and lack of recourse.",
+  "why": "The regulatory framework mandates that clients provide a static IP mapped to API keys and sign an undertaking regarding their tech-savvy status and grievance waiver.",
+  "citations": [
+    {
+      "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+      "page": 2,
+      "quote": "clients must mandatorily provide the stockbroker with a static IP address(es) which will be mapped to the API Keys"
+    }
+  ]
+}
+```
+
+<!-- /live-response-example -->
+
 For infrastructure-only testing, run `$env:PLAN_MODE="mock"; docker compose up` in PowerShell or `PLAN_MODE=mock docker compose up` in Bash. Mock responses carry `X-Nubra-Mode: mock` and are synthetic.
 
 ## Configure models and keys

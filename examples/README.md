@@ -1,3 +1,11 @@
-﻿# Assignment examples
+# Assignment examples
 
-Run `python -m scripts.live_submission_examples` against a ready live API to save the three exact scenarios as `scenario1.json`, `scenario2.json`, and `scenario3.json`. The command validates the response schema and requires the live-mode response header before it writes a file. Provider errors are recorded separately. See the [acceptance checklist](../reports/checklist.md) for which responses completed and their review status.
+The files record the live API responses to the original assignment scenarios. The test used the v2 Flash-Lite retrieval configuration with a December 9, 2026 as-of date.
+
+| Scenario | Plan steps | Prohibitions | Open questions |
+|---|---:|---:|---:|
+| [Scenario 1](scenario1.json) | 1 | 1 | 1 |
+| [Scenario 2](scenario2.json) | 1 | 0 | 1 |
+| [Scenario 3](scenario3.json) | 0 | 1 | 1 |
+
+Reproduce against the ready live API with `python -m scripts.live_submission_examples`.

@@ -1,0 +1,214 @@
+{
+  "wall_s": 602.9539999999979,
+  "latency_p50_s": 601.890999999996,
+  "latency_p95_s": 601.9539999999979,
+  "status_counts": {
+    "504": 25
+  },
+  "ledger_before": {
+    "budget_usd": 5.0,
+    "confirmed_usd": 0.0,
+    "reserved_usd": 0.0,
+    "uncertain_usd": 0.0,
+    "remaining_usd": 5.0,
+    "known_input_tokens": 0,
+    "known_output_tokens": 0
+  },
+  "ledger_after": {
+    "budget_usd": 5.0,
+    "confirmed_usd": 0.0,
+    "reserved_usd": 0.0,
+    "uncertain_usd": 0.0,
+    "remaining_usd": 5.0,
+    "known_input_tokens": 28926,
+    "known_output_tokens": 4372
+  },
+  "requests": [
+    {
+      "status": 504,
+      "wall_s": 541.8439999999973,
+      "request_id": "4294cd535ce0481f8355de19ed5fe8d9",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 541.890999999996,
+      "request_id": "cc3ae8f8410e49cd896bf7b34fddd993",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 541.8600000000006,
+      "request_id": "3f09e659b478482c88c2f68fdcdaab09",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 541.8289999999979,
+      "request_id": "793498bc7a534e20a9c7277c4212de8b",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 541.8129999999946,
+      "request_id": "1d879c8d538f41c7b762a83d87ea47e8",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 541.8439999999973,
+      "request_id": "ec4419b72ba74b809abeeecc52965483",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9069999999992,
+      "request_id": "86394f65851b4bd0b56c785cf8307873",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.890999999996,
+      "request_id": "02952f9feeb8458890630c228183ae94",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9539999999979,
+      "request_id": "c9ab11773d324bc38b776d6350127724",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.875,
+      "request_id": "6221b7ba6c3a4fd8a4f6e673ba78a45d",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9219999999987,
+      "request_id": "ffa2cd4ff0ca427c88f1d05870cfc181",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.890999999996,
+      "request_id": "1762ada1f9454727be4133ed62a5548a",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9539999999979,
+      "request_id": "316191277bc343528bc51ef49da28f5b",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9069999999992,
+      "request_id": "8454b180708e46ae87768ead3985e8d2",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9069999999992,
+      "request_id": "02df87dbd2ff4822b4382c955b444f39",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.890999999996,
+      "request_id": "852c1487332c4050a04ede0db1aa00e3",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.890999999996,
+      "request_id": "cec8f2f1acc340d7b773d7028757344d",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9379999999946,
+      "request_id": "988babe026bf43158c3ce44bb55dcdb4",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9539999999979,
+      "request_id": "239f11a5783043ffad45d477b625c097",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9219999999987,
+      "request_id": "3fd53974f1e44c73a76448225f700411",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9219999999987,
+      "request_id": "7ccc7acc416c408ea02e9f48f4682486",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 602.8910000000033,
+      "request_id": "4458eba2cf0a498e8b9c33561fd62163",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.875,
+      "request_id": "b282db7c6d6e4d55b8684d6d88070c2d",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.9060000000027,
+      "request_id": "9ae0b53ecf1742af9db37434c125755d",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    },
+    {
+      "status": 504,
+      "wall_s": 601.7969999999987,
+      "request_id": "36af5d849fa547388f3293c7c86118c1",
+      "mode": "live",
+      "error": "deadline_exceeded"
+    }
+  ],
+  "attempts": {
+    "model_attempts": 11,
+    "attempt_outcomes": {
+      "success": 10,
+      "cancelled": 1
+    },
+    "retried_failed_attempts": 0,
+    "stages_with_model_switch": 0,
+    "reported_input_tokens": 28926,
+    "reported_output_tokens": 4372
+  }
+}
