@@ -22,7 +22,7 @@ Optimizer-lite evaluates a reference and stage substitutions, combines promising
 Selection: flashlite. Measured Q: 0.493. All gates met: False.
 List-price cost per answer: $0.008824 for v1 Flash-Lite to $0.008824 for flashlite. Provider tariffs and recorded input/output tokens (including repair) determine this estimate. Actual configured free-route fees were zero.
 
-Saved v1 Flash-Lite retained the core prohibition in S10 (Q 0.500) and S11 (Q 0.600). The judge attributed a missed obligation in each to the planner. S22 had a generic reason. The regression test reproduces the separate bug where an unsupported alternative discarded a supported prohibition. v2 preserves the cited prohibition and reports the unresolved alternative and specific reasons. v2 S10 Q: pending; v2 S11 Q: pending.
+Saved v1 Flash-Lite retained the core prohibition in S10 (Q 0.500) and S11 (Q 0.600). The judge attributed a missed obligation in each to the planner. S22 had a generic reason. The regression test reproduces the separate bug where an unsupported alternative discarded a supported prohibition. v2 preserves the cited prohibition and reports the unresolved alternative and specific reasons. v2 S10 Q: pending; v2 S11 Q: pending. A separate real error survived in v1 Flash-Lite S17: it advised requesting a static-IP update for extenuating circumstances, citing doc_11 p41. The fixed judge judged that claim unsupported. v2 S17 Q: pending.
 
 The live 25-request run has no saved measurement yet. Historical independent mock audit: 25/25, p95 7.55s; Redis outage: 12 HTTP 503 and zero provider receipts.
 

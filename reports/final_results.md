@@ -15,7 +15,7 @@ Groq rejected 4 native strict-schema packets with HTTP 400. The single format re
 - **gemini38 v1 PARTIAL**. 20/22 verified answers saved, 9/22 scored. Serving tokens 388,716 input / 40,869 output. Groq judge tokens 50,768 input / 5,497 output. Mean serving list-price estimate USD 0.017893 per saved answer.
   KP 0.847, GC 0.569, ST 0.380, Q 0.698. Hallucination 11%→0% (4/38→0/36). End-to-end serving p50/p95 179.2s/294.3s. Provider calls p50/p95 63.2s/114.7s, excluding quota waits.
   Missed key-point cause estimates: judge mismatch 4, planner omitted 2, evidence not in context 1.
-- **flashlite v2 PARTIAL**. 4/22 verified answers saved, 0/22 scored. Serving tokens 61,455 input / 4,469 output. Groq judge tokens 0 input / 0 output. Mean serving list-price estimate USD 0.007402 per saved answer.
+- **flashlite v2 PARTIAL**. 5/22 verified answers saved, 0/22 scored. Serving tokens 93,047 input / 6,587 output. Groq judge tokens 0 input / 0 output. Mean serving list-price estimate USD 0.014077 per saved answer.
 - **gemini38 v2 PARTIAL**. 0/22 verified answers saved, 0/22 scored. Serving tokens 0 input / 0 output. Groq judge tokens 0 input / 0 output.
 - The judge paused at gemini38 S09 under the rolling quota guard. Next local quota release estimate: 12 Dec 22:54 IST.
 
@@ -25,7 +25,7 @@ Hallucination is measured before and after verifier/repair processing using the 
 Per case: KP/GC/ST/Q, hallucination before→after, judge key and missed-point causes.
 | Case | Flash-Lite v1 | Gemini 3.8 v1 | Flash-Lite v2 | Gemini 3.8 v2 targeted |
 |---|---|---|---|---|
-| S01 | 0.143/0.000/0.250/0.136; 0%→0%; key1; context 2, planner 4 | 0.286/0.286/0.250/0.279; 0%→0%; key1; context 1, judge 2, planner 2 | not attempted | not attempted |
+| S01 | 0.143/0.000/0.250/0.136; 0%→0%; key1; context 2, planner 4 | 0.286/0.286/0.250/0.279; 0%→0%; key1; context 1, judge 2, planner 2 | answer saved; judge pending | not attempted |
 | S02 | 0.000/0.000/0.000/0.000; 0%→0%; key1; context 3, planner 3 | 1.000/0.500/0.333/0.767; 17%→0%; key1 | answer saved; judge pending | not attempted |
 | S03 | 0.000/0.000/0.333/0.067; 100%→100%; key1; context 1, judge 1, planner 1 | 1.000/0.333/0.333/0.733; 20%→0%; key1 | not attempted | not attempted |
 | S04 | 1.000/0.000/0.333/0.667; 0%→0%; key1 | 1.000/0.500/0.333/0.767; 0%→0%; key1 | answer saved; judge pending | not attempted |
@@ -50,7 +50,7 @@ Per case: KP/GC/ST/Q, hallucination before→after, judge key and missed-point c
 
 ## Selection
 
-Saved-results optimizer returned **fallback_selected**. Total notional search expenditure USD 1.18733570, budget USD 5, provider calls during selection 0.
+Saved-results optimizer returned **fallback_selected**. Total notional search expenditure USD 1.22810950, budget USD 5, provider calls during selection 0.
 Selected combination: flashlite. Quality and hallucination gates met: False. A fallback is a measured complete configuration below one or more gates. [Optimizer table](optimize.csv).
 
 Demo: bars chosen after seeing results; below the 0.80 target. Other gates remain unchanged.
