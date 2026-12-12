@@ -90,7 +90,17 @@ def quota_day():
     return (datetime.now(UTC) - timedelta(hours=8)).date().isoformat()
 
 
-async def collect(runtime, settings, folder, redis, planner, scenarios, *, retry_connections=False):
+async def collect(
+    runtime,
+    settings,
+    folder,
+    redis,
+    planner,
+    scenarios,
+    *,
+    retry_connections=False,
+    retry_provider=False,
+):
     gateway = runtime.gateway
     gateway._retries = 0
     gateway._timeout = 360
@@ -103,7 +113,11 @@ async def collect(runtime, settings, folder, redis, planner, scenarios, *, retry
     last_planner = 0.0
     planned_before = sum(
         row["model_id"] == "gemini-rag-planner"
-        for pattern in ("S*-result.json", "S*-connection-original.json")
+        for pattern in (
+            "S*-result.json",
+            "S*-connection-original.json",
+            "S*-provider-original.json",
+        )
         for path in folder.glob(pattern)
         for row in json.loads(path.read_text(encoding="utf-8")).get("attempts", ())
     )
@@ -120,7 +134,7 @@ async def collect(runtime, settings, folder, redis, planner, scenarios, *, retry
 
     async def run_attempt(request, prepared, schema):
         nonlocal daily_limited, last_planner, planned_before
-        max_attempts = 1 if retry_connections else 3
+        max_attempts = 1 if retry_connections or retry_provider else 3
         for retry in range(max_attempts):
             if time_left() <= 0:
                 raise GatewayError("deadline_exceeded")
@@ -132,7 +146,10 @@ async def collect(runtime, settings, folder, redis, planner, scenarios, *, retry
                 # Four earlier reported dispatches belong to the previous
                 # Pacific quota day. Each quota window has its own ledger.
                 day = quota_day()
-                prior = {"2026-12-11": 4, "2026-12-12": 9 if retry_connections else 0}.get(day, 0)
+                prior = {
+                    "2026-12-11": 4,
+                    "2026-12-12": 15 if retry_provider else 9 if retry_connections else 0,
+                }.get(day, 0)
                 if not await redis.eval(
                     _RESERVE, 1, f"nubra:rag:saved:gemini38:{day}", 1, 20, prior
                 ):
@@ -184,9 +201,10 @@ async def collect(runtime, settings, folder, redis, planner, scenarios, *, retry
     for case_id, scenario in scenarios.items():
         target = folder / f"{case_id}-result.json"
         row = json.loads(target.read_text(encoding="utf-8")) if target.exists() else None
-        if retry_connections:
-            original = folder / f"{case_id}-connection-original.json"
-            if not row or row.get("error") != "connection_error" or original.exists():
+        if retry_connections or retry_provider:
+            kind = "provider" if retry_provider else "connection"
+            original = folder / f"{case_id}-{kind}-original.json"
+            if not row or row.get("error") != f"{kind}_error" or original.exists():
                 continue
             if time_left() <= 0:
                 break
@@ -253,7 +271,7 @@ async def collect(runtime, settings, folder, redis, planner, scenarios, *, retry
             break
 
 
-async def main(planner: str, *, retry_connections: bool = False):
+async def main(planner: str, *, retry_connections: bool = False, retry_provider: bool = False):
     folder = ROOT / planner
     folder.mkdir(parents=True, exist_ok=True)
     rows = [
@@ -262,10 +280,12 @@ async def main(planner: str, *, retry_connections: bool = False):
     scenarios = {row["id"]: row["scenario"] for row in sorted(rows, key=lambda row: row["id"])}
     if list(scenarios) != [f"S{i:02}" for i in range(1, 23)]:
         raise ValueError("Expected the frozen scenario IDs")
-    if retry_connections:
+    if retry_connections or retry_provider:
         if planner != "gemini38":
             raise ValueError("Only the specified Gemini 3.8 connection failures are authorized")
-        scenarios = {f"S{i:02}": scenarios[f"S{i:02}"] for i in range(9, 15)}
+        scenarios = {
+            f"S{i:02}": scenarios[f"S{i:02}"] for i in range(11 if retry_provider else 9, 15)
+        }
 
     pipeline = "pipeline-rag-flashlite.yaml" if planner == "flashlite" else "pipeline-rag-free.yaml"
     settings = Settings.from_env().model_copy(
@@ -295,6 +315,7 @@ async def main(planner: str, *, retry_connections: bool = False):
             planner,
             scenarios,
             retry_connections=retry_connections,
+            retry_provider=retry_provider,
         )
     finally:
         if runtime:
@@ -307,5 +328,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--planner", required=True, choices=("flashlite", "gemini38"))
     parser.add_argument("--retry-connections", action="store_true")
+    parser.add_argument("--retry-provider", action="store_true")
     args = parser.parse_args()
-    asyncio.run(main(args.planner, retry_connections=args.retry_connections))
+    asyncio.run(
+        main(
+            args.planner,
+            retry_connections=args.retry_connections,
+            retry_provider=args.retry_provider,
+        )
+    )

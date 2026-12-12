@@ -4,12 +4,15 @@ import argparse
 import asyncio
 import json
 import re
+from collections import Counter
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic, time
+from types import MappingProxyType
 from uuid import uuid4
 
+import yaml
 from tokenizers import Tokenizer
 
 from planner.config import Settings, load_model_registry
@@ -18,7 +21,7 @@ from planner.gateway.accounting import RequestBudget
 from planner.gateway.contracts import GatewayError, RequestContext
 from planner.gateway.redis_budget import RedisBudgetStore
 from planner.gateway.redis_rate import RedisRateLimiter
-from planner.gateway.routing import load_pipeline
+from planner.gateway.routing import load_pipeline, resolve_registry
 from planner.gateway.service import ModelGateway, validate_json
 from planner.infrastructure import create_redis_client
 from planner.runtime import approved_live_registry, require_judge_permission
@@ -32,7 +35,8 @@ TOKENIZER_PATH = Path("data/processed/models/gpt-oss-120b-tokenizer.json")
 TOKENIZER_SHA256 = "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3"
 PACKET_LIMIT = 6500
 FIRST_PACKET_LIMIT = 6100
-DAY_LIMIT = 149999
+DAY_LIMIT = 198000
+KEY_LIMIT = 149999
 LABELS = ["supported", "partial", "unsupported"]
 _DAILY_RESERVATION = """
 local now=tonumber(redis.call('TIME')[1])
@@ -77,6 +81,12 @@ DAILY_KEYS = ("nubra:rag:judge:rolling", "nubra:rag:judge:reservations", "nubra:
 
 
 async def seed_recent_local_usage(redis):
+    probe = ROOT / "key2-probe.json"
+    if probe.exists() and (stamp := int(probe.stat().st_mtime)) > time() - 86400:
+        record = json.loads(probe.read_text(encoding="utf-8"))
+        if record.get("passed"):
+            tokens = record["input_tokens"] + record["output_tokens"]
+            await redis.eval(_DAILY_SEED, 3, *DAILY_KEYS, "key2-probe", stamp, tokens)
     roots = (
         Path("data/processed/full-context/run-flash-lite-obligations"),
         ROOT.parent / "flashlite-schema",
@@ -266,7 +276,12 @@ def use_gpt_oss_tokenizer(gateway, path=TOKENIZER_PATH):
 
 
 def saved_judge_tokens():
-    total = 0
+    total = Counter()
+    probe = ROOT / "key2-probe.json"
+    if probe.exists():
+        record = json.loads(probe.read_text(encoding="utf-8"))
+        if record.get("passed"):
+            total["key2"] += record["input_tokens"] + record["output_tokens"]
     for folder in ROOT.iterdir() if ROOT.exists() else ():
         records = {
             p.name.replace("-judge-pending.json", ""): p
@@ -275,18 +290,20 @@ def saved_judge_tokens():
         records.update(
             {p.name.replace("-judged.json", ""): p for p in folder.glob("S*-judged.json")}
         )
-        for path in records.values():
+        for path in [*records.values(), *folder.glob("S*-agreement.json")]:
             for attempt in json.loads(path.read_text(encoding="utf8")).get("judge_attempts", []):
                 if attempt["outcome"] == "rejected":
                     continue
                 for field in ("input", "output"):
                     used = attempt[f"{field}_tokens"]
-                    total += attempt[f"reserved_{field}_tokens"] if used is None else used
+                    total[attempt.get("judge_key", "key1")] += (
+                        attempt[f"reserved_{field}_tokens"] if used is None else used
+                    )
     return total
 
 
 class SavedJudge:
-    def __init__(self, gateway, redis, *, provider_json_mode=False):
+    def __init__(self, gateway, redis, *, provider_json_mode=False, credentials=None):
         self.gateway = gateway
         self.redis = redis
         self.provider_json_mode = provider_json_mode
@@ -294,7 +311,11 @@ class SavedJudge:
         self.reset_at = 0.0
         self.daily_rejected = False
         self.resume_in = None
-        self.run_tokens = saved_judge_tokens() if redis is not None else 0
+        self.run_tokens = saved_judge_tokens() if redis is not None else Counter()
+        self.credentials = credentials or {}
+        self.forced_key = None
+        self.key_limit = KEY_LIMIT
+        self.key_labels = {}
         gateway._client.event_hooks["response"].append(self.observe_headers)
 
     async def observe_headers(self, response):
@@ -365,30 +386,50 @@ class SavedJudge:
                 await asyncio.sleep(delay)
         if time_left() <= 0:
             raise GatewayError("deadline_exceeded")
-        if self.run_tokens + estimate > DAY_LIMIT:
+        labels = (self.forced_key,) if self.forced_key else tuple(self.credentials) or ("key1",)
+        key = next(
+            (label for label in labels if self.run_tokens[label] + estimate <= self.key_limit), None
+        )
+        if key is None:
             self.resume_in = None
-            raise DailyLimited("cumulative 150,000-token ceiling")
+            raise DailyLimited("per-credential evaluation token ceiling")
         reservation = uuid4().hex
         if not await self.redis.eval(
             _DAILY_RESERVATION, 3, *DAILY_KEYS, reservation, estimate, DAY_LIMIT
         ):
             self.resume_in = await self.local_quota_reset(estimate)
             raise DailyLimited("local rolling 24h token ceiling")
-        self.run_tokens += estimate
+        self.run_tokens[key] += estimate
+        initial = len(request.context.attempts)
+        if self.credentials:
+            registry = self.gateway.registry
+            model = registry.models[request.model_id]
+            self.gateway.registry = replace(
+                registry,
+                models=MappingProxyType(
+                    dict(registry.models)
+                    | {request.model_id: replace(model, credential=self.credentials[key])}
+                ),
+            )
         self.daily_rejected = False
         try:
             response = await self.gateway.generate(request, optimization=True, fallback=())
         except GatewayError as exc:
             if exc.definitive_rejection:
-                self.run_tokens -= estimate
+                self.run_tokens[key] -= estimate
                 await self.redis.eval(_DAILY_RECONCILE, 3, *DAILY_KEYS, reservation, 0)
             if exc.provider_status == 429 and (
                 self.daily_rejected or self.tokens_remaining is None
             ):
                 raise DailyLimited("provider daily or unclassified quota response") from None
             raise
+        finally:
+            if self.credentials:
+                self.gateway.registry = registry
+            for attempt in request.context.attempts[initial:]:
+                self.key_labels[request.context.request_id, attempt.attempt_number] = key
         if response.input_tokens is not None and response.output_tokens is not None:
-            self.run_tokens += response.input_tokens + response.output_tokens - estimate
+            self.run_tokens[key] += response.input_tokens + response.output_tokens - estimate
             await self.redis.eval(
                 _DAILY_RECONCILE,
                 3,
@@ -562,8 +603,15 @@ async def run_folder(judge, settings, cases, name):
         except Exception as exc:
             row.update(status="judge_failed", error=type(exc).__name__)
         row["judge_attempts"] = prior.get("judge_attempts", []) + [
-            a.model_dump(mode="json") for a in context.attempts
+            a.model_dump(mode="json")
+            | {
+                "judge_key": getattr(judge, "key_labels", {}).get(
+                    (context.request_id, a.attempt_number), "key1"
+                )
+            }
+            for a in context.attempts
         ]
+        row["judge_keys"] = sorted({a.get("judge_key", "key1") for a in row["judge_attempts"]})
         row["attempts"] = [*plan["attempts"], *row["judge_attempts"]]
         row["judge_latency_ms"] = prior.get("judge_latency_ms", 0) + round(
             (monotonic() - started) * 1000, 3
@@ -588,7 +636,60 @@ async def run_folder(judge, settings, cases, name):
     return True
 
 
-async def main(*, provider_json_mode=False):
+async def run_agreement(harness, settings, cases):
+    harness.forced_key = "key2"
+    folder = ROOT / "flashlite"
+    results = []
+    for case in cases:
+        if case.id not in {"S01", "S05", "S19"} or time_left() <= 0:
+            continue
+        output = folder / f"{case.id}-agreement.json"
+        prior = json.loads(output.read_text(encoding="utf8")) if output.exists() else {}
+        if prior and prior["status"] != "pending_quota":
+            results.append(prior)
+            continue
+        original = json.loads((folder / f"{case.id}-judged.json").read_text(encoding="utf8"))
+        if original["status"] != "judged" or set(original.get("judge_keys", ["key1"])) != {"key1"}:
+            continue
+        plan = json.loads((folder / f"{case.id}-result.json").read_text(encoding="utf8"))
+        context = RequestContext(RequestBudget(settings.max_cost_per_request_usd))
+        row = {"id": case.id, "judge_keys": ["key2"]}
+        cache_path = folder / f"{case.id}-agreement-packets.json"
+        cache = json.loads(cache_path.read_text(encoding="utf8")) if cache_path.exists() else {}
+        try:
+            verdict, _ = await harness.judge(
+                case,
+                plan,
+                context,
+                monotonic() + min(1800, time_left()),
+                cache,
+                cache_path,
+            )
+            old = original["judgment"]
+            row.update(
+                status="judged",
+                verdict_matches=sum(old["claims"][k] == v for k, v in verdict.claims.items()),
+                verdict_total=len(verdict.claims),
+                point_matches=sum(old["key_points"][k] == v for k, v in verdict.key_points.items()),
+                point_total=len(verdict.key_points),
+                scenario_correct_match=old["scenario_correct"] == verdict.scenario_correct,
+            )
+        except DailyLimited:
+            row.update(status="pending_quota")
+        except (JudgePacketTooLarge, GatewayError, TimeoutError) as exc:
+            row.update(status="judge_failed", error=getattr(exc, "code", type(exc).__name__))
+        row["judge_attempts"] = prior.get("judge_attempts", []) + [
+            a.model_dump(mode="json") | {"judge_key": "key2"} for a in context.attempts
+        ]
+        save(output, row)
+        results.append(row)
+        print("agreement", case.id, row["status"], flush=True)
+        if row["status"] == "pending_quota":
+            break
+    save(ROOT / "agreement.json", results)
+
+
+async def main(*, provider_json_mode=False, agreement=False):
     if time_left() <= 0:
         return
     settings = Settings.from_env().model_copy(update={"live_billing_approved": False})
@@ -599,6 +700,17 @@ async def main(*, provider_json_mode=False):
     judge = registry.models[fixed.model]
     if judge.config.model != GROQ_MODEL or judge.base_url != GROQ_HOST or fixed.fallback:
         raise ValueError("Gold may only reach the fixed Groq judge")
+    credential_config = yaml.safe_load(
+        Path("config/rag-judge-credentials.yaml").read_text(encoding="utf-8-sig")
+    )
+    names = credential_config["credentials"]
+    if credential_config["judge_model"] != fixed.model or list(names) != ["key1", "key2"]:
+        raise ValueError("Unexpected fixed judge credential configuration")
+    credentials = {}
+    for label, env_name in names.items():
+        entry = judge.config.model_copy(update={"api_key_env": env_name})
+        isolated = models.model_copy(update={"models": [entry]})
+        credentials[label] = resolve_registry(isolated).models[fixed.model].credential
     require_judge_permission(settings, registry, pipeline)
     cases = sorted(load_cases(Path("eval/scenarios.jsonl")), key=lambda case: case.id)
     redis = create_redis_client(settings)
@@ -622,7 +734,13 @@ async def main(*, provider_json_mode=False):
                 "GPT-OSS tokenizer" if active_tokenizer else "UTF-8 bytes",
                 flush=True,
             )
-            harness = SavedJudge(gateway, redis, provider_json_mode=provider_json_mode)
+            harness = SavedJudge(
+                gateway, redis, provider_json_mode=provider_json_mode, credentials=credentials
+            )
+
+            if agreement:
+                await run_agreement(harness, settings, cases)
+                return
 
             async def judge_saved_folders():
                 return await run_folder(harness, settings, cases, "flashlite") and await run_folder(
@@ -649,4 +767,6 @@ if __name__ == "__main__":
         action="store_true",
         help="Enforce the exact output schema locally if Groq rejects its native form",
     )
-    asyncio.run(main(provider_json_mode=parser.parse_args().provider_json_mode))
+    parser.add_argument("--agreement", action="store_true")
+    args = parser.parse_args()
+    asyncio.run(main(provider_json_mode=args.provider_json_mode, agreement=args.agreement))

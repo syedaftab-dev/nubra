@@ -50,7 +50,7 @@ def notional_cost(attempts, prices, *, include_judge):
 def candidate(name, planner, case_ids, prices, config_fingerprint):
     folder = ROOT / name
     plans = [json_file(path) for path in sorted(folder.glob("S*-result.json"))]
-    archived = [json_file(path) for path in sorted(folder.glob("S*-connection-original.json"))]
+    archived = [json_file(path) for path in sorted(folder.glob("S*-*-original.json"))]
     judgments = [json_file(path) for path in sorted(folder.glob("S*-judged.json"))]
     pending = [json_file(path) for path in sorted(folder.glob("S*-judge-pending.json"))]
     all_judged = {row["id"]: row for row in judgments}
@@ -94,7 +94,7 @@ def candidate(name, planner, case_ids, prices, config_fingerprint):
     row = {
         "mode": "retrieval",
         "run_id": RUN_PREFIX + name,
-        "phase": "saved_finalist",
+        "phase": "saved_finalist_v1",
         "analyzer": "gemini-3.5-flash-lite",
         "planner": PROVIDER_MODELS[planner],
         "verifier": "gemini-3.5-flash-lite",
@@ -193,6 +193,18 @@ def run_saved_optimization(args):
         row["passed"] = row["run_id"][len(prefix) :] in eligible_names
         rows.append(row)
         fields = list(dict.fromkeys([*fields, *row.keys()]))
+    if not demo:
+        rows.append(
+            {
+                "run_id": f"{RUN_PREFIX}v2-targeted",
+                "phase": "v2 targeted re-run",
+                "mode": "retrieval",
+                "status": "not evaluated",
+                "case_count": 0,
+                "passed": False,
+                "reason": "Planner-authored extras dominated; no placeholder fix or v2 calls",
+            }
+        )
     args.output.mkdir(parents=True, exist_ok=True)
     result = io.StringIO()
     writer = csv.DictWriter(result, fieldnames=fields, lineterminator="\n")

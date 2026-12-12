@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from time import monotonic
@@ -43,6 +44,48 @@ def test_native_schema_has_disjoint_exact_keys_and_nullable_final_ids():
     assert props["claims"]["additionalProperties"] is False
     assert header_delay("1m2.5s") == 62.5
     assert header_delay("750ms") == 0.75
+
+
+@pytest.mark.asyncio
+async def test_fixed_judge_rotates_credentials_with_independent_counters(tmp_path, monkeypatch):
+    from scripts import rag_saved_judge
+
+    monkeypatch.setattr(rag_saved_judge, "ROOT", tmp_path)
+    monkeypatch.setattr(rag_saved_judge, "time_left", lambda: 60)
+    model = "groq-rag-judge"
+    models = load_model_registry(Path("config/models-rag-free.yaml"))
+    registry = resolve_registry(models, {"GROQ_API_KEY": "primary-test-fixture"})
+    first = registry.models[model].credential
+    second = (
+        resolve_registry(models, {"GROQ_API_KEY": "secondary-test-fixture"})
+        .models[model]
+        .credential
+    )
+    redis = SimpleNamespace(eval=AsyncMock(return_value=1))
+    async with ModelGateway(
+        registry, InMemoryBudgetStore(Decimal(5)), InMemoryRateLimiter()
+    ) as gateway:
+        harness = SavedJudge(gateway, redis, credentials={"key1": first, "key2": second})
+        harness.key_limit = 100
+        harness.run_tokens = Counter(key1=80)
+        seen = []
+
+        async def generate(request, **kwargs):
+            seen.append(gateway.registry.models[request.model_id].credential)
+            assert kwargs == {"optimization": True, "fallback": ()}
+            return SimpleNamespace(input_tokens=10, output_tokens=10)
+
+        monkeypatch.setattr(gateway, "generate", generate)
+        request = SimpleNamespace(
+            context=RequestContext(RequestBudget(Decimal("0.25"))),
+            model_id=model,
+            deadline=monotonic() + 30,
+        )
+        await harness.dispatch(request, 20)
+        await harness.dispatch(request, 20)
+        assert seen == [first, second]
+        assert harness.run_tokens == {"key1": 100, "key2": 20}
+        assert gateway.registry is registry
 
 
 def artifact_items(answer, side):

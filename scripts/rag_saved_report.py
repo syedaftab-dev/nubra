@@ -10,8 +10,9 @@ from pathlib import Path
 
 import yaml
 
-from planner.evaluation import aggregate
+from planner.evaluation import aggregate, load_cases
 from planner.saved_optimization import CONFIGS, ROOT, notional_cost
+from scripts.rag_saved_judge import saved_judge_tokens
 
 REPORT = Path("reports/final_results.md")
 BACKUP = Path("data/processed/full-context/run-flash-lite-obligations")
@@ -48,7 +49,8 @@ def render_cell(plan, judgment):
         values = "/".join(num(judgment[key]) for key in ("kp", "gc", "st", "quality"))
         misses = Counter(ABBR[v] for v in judgment.get("missed_key_points", {}).values())
         counts = ", ".join(f"{k} {v}" for k, v in sorted(misses.items()))
-        return f"{values}; {rate(judgment, 'raw')}→{rate(judgment, 'final')}" + (
+        keys = "+".join(judgment.get("judge_keys", ["key1"]))
+        return f"{values}; {rate(judgment, 'raw')}→{rate(judgment, 'final')}; {keys}" + (
             f"; {counts}" if counts else ""
         )
     if plan:
@@ -123,6 +125,56 @@ def excerpt(text, limit):
     return " ".join(words[:limit]).replace("|", "\\|") + ("…" if len(words) > limit else "")
 
 
+def write_item_diagnosis(plans, judged):
+    cases = {case.id: case for case in load_cases(Path("eval/scenarios.jsonl"))}
+    lines = [
+        "# Extra-item provenance",
+        "",
+        "Saved scored v1 cases only.",
+        "",
+        "| Planner | Field | Failed cases | Draft extras | Pipeline placeholders | Other (repair/changed) | Missing item |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    details = []
+    for model in CONFIGS:
+        for field, kind in (("not_allowed", "not_allowed"), ("open_questions", "open_question")):
+            counts = Counter()
+            for cid, judgment in sorted(judged[model].items()):
+                if judgment["status"] != "judged":
+                    continue
+                record = plans[model][cid]
+                final = [item["text"][0] for item in record["final"] if item["kind"] == kind]
+                if bool(final) == getattr(cases[cid].expect, field):
+                    continue
+                raw = {item["text"][0] for item in record["raw"] if item["kind"] == kind}
+                labels = []
+                for wording in final:
+                    if wording in raw:
+                        labels.append("draft")
+                    elif kind == "open_question" and wording.startswith(
+                        "What requirements apply to this concern:"
+                    ):
+                        labels.append("placeholder")
+                    else:
+                        labels.append("other")
+                if not final:
+                    labels.append("missing")
+                counts.update(labels)
+                counts["failed"] += 1
+                details.append(f"- {model} {cid} {field}: {', '.join(labels)}")
+            cells = " | ".join(
+                str(counts[key]) for key in ("failed", "draft", "placeholder", "other", "missing")
+            )
+            lines.append(f"| {model} | {field} | {cells} |")
+    lines += [
+        "",
+        "Draft open questions are captured in planner/verification.py:88. Missing-coverage placeholders are built at planner/verification.py:105 and suppressed for covered elements at planner/completion.py:307. Prohibitions come from verified draft or repair items at planner/completion.py:341.",
+        "",
+        *details,
+    ]
+    Path("reports/extra_item_diagnosis.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main():
     tariffs = yaml.safe_load(Path("config/rag-notional-prices.yaml").read_text(encoding="utf-8"))[
         "prices"
@@ -131,6 +183,7 @@ def main():
     judged = {}
     for name in CONFIGS:
         judged[name] = by_id(ROOT / name, "judge-pending") | by_id(ROOT / name, "judged")
+    write_item_diagnosis(plans, judged)
     optimizer_path = ROOT / "optimization.json"
     optimization = load(optimizer_path) if optimizer_path.exists() else {}
     lines = [
@@ -139,17 +192,45 @@ def main():
         "Gold went only to the fixed Groq GPT-OSS 120B judge. Retrieval collection ran without judging. Models and judgments are reported separately.",
         "",
     ]
-    retries = list((ROOT / "gemini38").glob("S*-connection-original.json"))
+    retries = sorted((ROOT / "gemini38").glob("S*-*-original.json"))
     if retries:
         recovered = sorted(
             p.name[:3] for p in retries if plans["gemini38"][p.name[:3]]["schema_valid"]
         )
         lines += [
-            f"Single connection-error retry pass recovered {', '.join(recovered) or 'none'}. "
-            "S11-S14 returned HTTP 503 during the authorized attempts. "
-            "The fixed judge uses a cumulative and rolling ceiling below 150,000 tokens.",
+            f"Authorized retries recovered {', '.join(sorted(set(recovered))) or 'none'} among archived failures.",
             "",
         ]
+    case_counts = Counter(
+        key
+        for rows in judged.values()
+        for row in rows.values()
+        if row["status"] == "judged"
+        for key in row.get("judge_keys", ["key1"])
+    )
+    key_tokens = saved_judge_tokens()
+    lines += [
+        "Fixed Groq judge: "
+        + "; ".join(
+            f"{key} {case_counts[key]} scored v1 cases, {key_tokens[key]:,} used or conservatively reserved tokens"
+            for key in ("key1", "key2")
+        )
+        + ". A case can use both keys. Token totals include agreement and the successful synthetic key2 probe (103 tokens).",
+    ]
+    agreement = ROOT / "agreement.json"
+    agreed = (
+        [row for row in load(agreement) if row["status"] == "judged"] if agreement.exists() else []
+    )
+    lines += [
+        f"Cross-key agreement: {len(agreed)}/3 completed. "
+        + "; ".join(
+            f"{row['id']} {row['verdict_matches']}/{row['verdict_total']} claim verdicts, "
+            f"{row['point_matches']}/{row['point_total']} key-point mappings, "
+            f"scenario verdict {'agreed' if row['scenario_correct_match'] else 'differed'}"
+            for row in agreed
+        )
+        + ("." if agreed else "No agreement measurements yet."),
+    ]
     rejected = list(ROOT.glob("*/S*-judge-native-rejected.json"))
     if rejected:
         lines += [
@@ -176,7 +257,7 @@ def main():
         )
         label = "COMPLETE" if len(scored) == 22 else "PARTIAL"
         lines += [
-            f"- **{name} {label}**. {len(successful_plans)}/22 verified answers saved, {len(scored)}/22 scored. Serving tokens {serving_input:,} input / {serving_output:,} output. Groq judge tokens {judge_input:,} input / {judge_output:,} output."
+            f"- **{name} v1 {label}**. {len(successful_plans)}/22 verified answers saved, {len(scored)}/22 scored. Serving tokens {serving_input:,} input / {serving_output:,} output. Groq judge tokens {judge_input:,} input / {judge_output:,} output."
         ]
         if cost is not None:
             lines[-1] += f" Mean serving list-price estimate USD {cost:.6f} per saved answer."
@@ -232,7 +313,7 @@ def main():
         + ".",
         "Hallucination is measured before and after verifier/repair processing using the unchanged scorer. Cause labels use saved context anchors and citation issues; they are diagnostic estimates.",
         "",
-        "| Case | Flash-Lite: KP/GC/ST/Q; hallucination; misses | Gemini 3.8: KP/GC/ST/Q; hallucination; misses |",
+        "| Case | Flash-Lite: KP/GC/ST/Q; hallucination; key; misses | Gemini 3.8: KP/GC/ST/Q; hallucination; key; misses |",
         "|---|---|---|",
     ]
     for i in range(1, 23):
@@ -303,7 +384,7 @@ def main():
             lines.append(f"| {title} | No qualifying selection | N/A | N/A | N/A |")
     lines += [
         "",
-        "See [the ST diagnosis](st_diagnosis.md) and [demo optimizer trials](optimize_demo.csv).",
+        "v2 targeted re-run: not evaluated. The saved-answer diagnosis found planner-authored extras dominated; existing placeholder suppression remains in place. See [item provenance](extra_item_diagnosis.md), [ST diagnosis](st_diagnosis.md), and [demo optimizer trials](optimize_demo.csv).",
         "",
     ]
     lines += [
