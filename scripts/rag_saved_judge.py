@@ -1,0 +1,625 @@
+"""Score saved retrieval answers through the authorized fixed Groq judge."""
+
+import argparse
+import asyncio
+import json
+import re
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
+from time import monotonic, time
+from uuid import uuid4
+
+from tokenizers import Tokenizer
+
+from planner.config import Settings, load_model_registry
+from planner.evaluation import JUDGE_PROMPT, AnswerItem, Judgment, aggregate, load_cases, score
+from planner.gateway.accounting import RequestBudget
+from planner.gateway.contracts import GatewayError, RequestContext
+from planner.gateway.redis_budget import RedisBudgetStore
+from planner.gateway.redis_rate import RedisRateLimiter
+from planner.gateway.routing import load_pipeline
+from planner.gateway.service import ModelGateway, validate_json
+from planner.infrastructure import create_redis_client
+from planner.runtime import approved_live_registry, require_judge_permission
+from planner.verification import messages
+from scripts.full_context_demo import save
+from scripts.rag_final_evaluation import GROQ_HOST, GROQ_MODEL, ROOT, quote_window, time_left
+
+# Official OpenAI GPT-OSS tokenizer; optional local cache with a conservative
+# UTF-8 byte estimate as fallback when the file is unavailable.
+TOKENIZER_PATH = Path("data/processed/models/gpt-oss-120b-tokenizer.json")
+TOKENIZER_SHA256 = "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3"
+PACKET_LIMIT = 6500
+FIRST_PACKET_LIMIT = 6100
+DAY_LIMIT = 198000
+LABELS = ["supported", "partial", "unsupported"]
+_DAILY_RESERVATION = """
+local now=tonumber(redis.call('TIME')[1])
+local expired=redis.call('ZRANGEBYSCORE',KEYS[1],'-inf',now-86400)
+local n=tonumber(redis.call('GET',KEYS[3]) or '0')
+for _,id in ipairs(expired) do
+    n=n-tonumber(redis.call('HGET',KEYS[2],id) or '0')
+    redis.call('HDEL',KEYS[2],id)
+    redis.call('ZREM',KEYS[1],id)
+end
+local reserve=tonumber(ARGV[2])
+if n+reserve>tonumber(ARGV[3]) then
+    redis.call('SET',KEYS[3],n,'EX',172800)
+    return 0
+end
+redis.call('ZADD',KEYS[1],now,ARGV[1])
+redis.call('HSET',KEYS[2],ARGV[1],reserve)
+redis.call('SET',KEYS[3],n+reserve,'EX',172800)
+redis.call('EXPIRE',KEYS[1],172800)
+redis.call('EXPIRE',KEYS[2],172800)
+return 1
+"""
+_DAILY_RECONCILE = """
+local old=redis.call('HGET',KEYS[2],ARGV[1])
+if old then
+    redis.call('HSET',KEYS[2],ARGV[1],ARGV[2])
+    redis.call('INCRBY',KEYS[3],tonumber(ARGV[2])-tonumber(old))
+end
+return 1
+"""
+_DAILY_SEED = """
+local added=redis.call('ZADD',KEYS[1],'NX',ARGV[2],ARGV[1])
+if added==1 then
+    redis.call('HSET',KEYS[2],ARGV[1],ARGV[3])
+    redis.call('INCRBY',KEYS[3],ARGV[3])
+end
+for _,key in ipairs(KEYS) do redis.call('EXPIRE',key,172800) end
+return added
+"""
+
+DAILY_KEYS = ("nubra:rag:judge:rolling", "nubra:rag:judge:reservations", "nubra:rag:judge:total")
+
+
+async def seed_recent_local_usage(redis):
+    roots = (
+        Path("data/processed/full-context/run-flash-lite-obligations"),
+        ROOT.parent / "flashlite-schema",
+    )
+    paths = [path for root in roots for path in root.glob("S*-result.json")]
+    for path in paths:
+        stamp = int(path.stat().st_mtime)
+        if stamp <= time() - 86400:
+            continue
+        row = json.loads(path.read_text(encoding="utf-8"))
+        attempts = [attempt for attempt in row.get("attempts", []) if attempt["stage"] == "judge"]
+        known_or_reserved = sum(
+            (
+                attempt["input_tokens"]
+                if attempt["input_tokens"] is not None
+                else attempt["reserved_input_tokens"]
+            )
+            + (
+                attempt["output_tokens"]
+                if attempt["output_tokens"] is not None
+                else attempt["reserved_output_tokens"]
+            )
+            for attempt in attempts
+        )
+        if known_or_reserved:
+            identity = sha256(path.as_posix().encode()).hexdigest()
+            await redis.eval(_DAILY_SEED, 3, *DAILY_KEYS, identity, stamp, known_or_reserved)
+
+
+class DailyLimited(Exception):
+    """The judge reached its daily allowance or returned an unclassified quota error."""
+
+
+class JudgePacketTooLarge(Exception):
+    """The complete required information would not fit under the request limit."""
+
+
+def read_items(data):
+    return [
+        AnswerItem(
+            row["id"],
+            row["kind"],
+            tuple(row["text"]),
+            tuple(row["citations"]),
+            tuple(tuple(pair) for pair in row["quote_texts"]),
+            frozenset(tuple(pair) for pair in row["anchors"]),
+            row["valid"],
+        )
+        for row in data
+    ]
+
+
+def exact_object(properties):
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+def response_format(point_ids, claim_ids, final_ids):
+    nullable_item = (
+        {"anyOf": [{"type": "string", "enum": final_ids}, {"type": "null"}]}
+        if final_ids
+        else {"type": "null"}
+    )
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "rag_judgment",
+            "strict": True,
+            "schema": exact_object(
+                {
+                    "key_points": exact_object(dict.fromkeys(point_ids, nullable_item)),
+                    "claims": exact_object(
+                        dict.fromkeys(claim_ids, {"type": "string", "enum": LABELS})
+                    ),
+                    "scenario_correct": {"type": "boolean"},
+                }
+            ),
+        },
+    }
+
+
+def binding_error(judgment, point_ids, claim_ids, final_ids):
+    complaints = []
+    for name, expected, actual in (
+        ("key_points", set(point_ids), set(judgment.key_points)),
+        ("claims", set(claim_ids), set(judgment.claims)),
+    ):
+        if expected != actual:
+            complaints.append(
+                f"{name} expected IDs {sorted(expected)}, received {sorted(actual)[:20]}"
+            )
+    for key, item_id in judgment.key_points.items():
+        if item_id is not None and item_id not in final_ids:
+            complaints.append(f"{key} must map to a supplied final answer item or null")
+    return ". ".join(complaints)
+
+
+def answer_data(item, alias_ids):
+    return {
+        "id": item.id,
+        "kind": item.kind,
+        "text": item.text,
+        "citations_valid": item.valid,
+        "citation_ids": [alias_ids[pair] for pair in item.quote_texts],
+    }
+
+
+def packet_data(case, item_rows, evidence, *, key_points, surround):
+    point_ids = [point.id for point in case.key_points] if key_points else []
+    claim_ids = [item.id for item in item_rows] if not key_points else []
+    final_ids = [item.id for item in item_rows if item.id.startswith("final:")]
+    aliases = {
+        pair: f"c{i}"
+        for i, pair in enumerate(
+            dict.fromkeys(pair for item in item_rows for pair in item.quote_texts), 1
+        )
+    }
+    cited = []
+    for (evidence_id, quote), alias in aliases.items():
+        source = evidence[evidence_id]
+        window = source["windows"][quote]
+        if surround < 150:
+            window = quote_window(window, quote, surround)
+        cited.append(
+            {
+                k: v
+                for k, v in source.items()
+                if k not in {"id", "text", "windows"} and v not in (None, "", [], {})
+            }
+            | {"id": alias, "quote": quote, "text": window}
+        )
+    data = {
+        "scenario": case.scenario,
+        "as_of": case.as_of_date.isoformat(),
+        "task": "key points and scenario correctness" if key_points else "claim verdicts",
+        "KEY_POINT_IDS (keys of key_points)": point_ids,
+        "CLAIM_IDS (keys of claims)": claim_ids,
+        "FINAL_ITEM_IDS (values of key_points)": final_ids,
+        "rubric": [point.model_dump() for point in case.key_points] if key_points else [],
+        "expect": case.expect.model_dump(),
+        "review_notes": case.review_notes,
+        "raw": [answer_data(item, aliases) for item in item_rows if item.id.startswith("raw:")],
+        "final": [answer_data(item, aliases) for item in item_rows if item.id.startswith("final:")],
+        "evidence": cited,
+    }
+    return data, point_ids, claim_ids, final_ids
+
+
+def header_delay(value):
+    if not value:
+        return 0.0
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    units = {"h": 3600, "m": 60, "s": 1, "ms": 0.001}
+    return sum(
+        float(n) * units[unit] for n, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|[hms])", value)
+    )
+
+
+def use_gpt_oss_tokenizer(gateway, path=TOKENIZER_PATH):
+    if not path.is_file():
+        return False
+    content = path.read_bytes()
+    if sha256(content).hexdigest() != TOKENIZER_SHA256:
+        raise ValueError("Unexpected GPT-OSS tokenizer file")
+    tokenizer = Tokenizer.from_str(content.decode("utf-8"))
+    prepare = gateway._prepare
+
+    def prepare_judge(request, model_id):
+        result = prepare(request, model_id)
+        if request.stage != "judge" or result.model.config.model != GROQ_MODEL:
+            return result
+        payload = json.dumps(result.wire.body, ensure_ascii=False, separators=(",", ":"))
+        # Count the complete serialized request (including the native schema)
+        # and reserve margin for Groq's server-side formatting.
+        estimate = len(tokenizer.encode(payload, add_special_tokens=False).ids) + 640
+        return replace(result, input_tokens=min(result.input_tokens, estimate))
+
+    gateway._prepare = prepare_judge
+    return True
+
+
+class SavedJudge:
+    def __init__(self, gateway, redis, *, provider_json_mode=False):
+        self.gateway = gateway
+        self.redis = redis
+        self.provider_json_mode = provider_json_mode
+        self.tokens_remaining = None
+        self.reset_at = 0.0
+        self.daily_rejected = False
+        self.resume_in = None
+        gateway._client.event_hooks["response"].append(self.observe_headers)
+
+    async def observe_headers(self, response):
+        remaining = response.headers.get("x-ratelimit-remaining-tokens", "")
+        self.tokens_remaining = int(remaining) if remaining.isdecimal() else None
+        self.reset_at = monotonic() + max(
+            header_delay(response.headers.get("x-ratelimit-reset-tokens")),
+            header_delay(response.headers.get("Retry-After")),
+        )
+        if response.status_code == 429:
+            await response.aread()
+            text = response.text.lower()
+            self.daily_rejected = bool(re.search(r"daily|per.?day|\b[tr]pd\b", text))
+            if self.daily_rejected:
+                self.resume_in = header_delay(response.headers.get("Retry-After")) or None
+
+    def prepare(self, context, deadline, packet, correction=None):
+        data, points, claims, final_ids = packet
+        if correction:
+            data = data | {"previous_output_mismatch": correction}
+        wire_format = response_format(points, claims, final_ids)
+        if self.provider_json_mode:
+            data = data | {
+                "response_rule": "Return exactly one JSON object matching output_schema. Use the required IDs as literal keys.",
+                "output_schema": wire_format["json_schema"]["schema"],
+            }
+            wire_format = {"type": "json_object"}
+        request = self.gateway.request_for(
+            "judge", messages(JUDGE_PROMPT, data), context, deadline=deadline
+        )
+        if request is None:
+            raise GatewayError("missing_model")
+        request = request.model_copy(
+            update={
+                "single_attempt": True,
+                "response_format": wire_format,
+            }
+        )
+        prepared = self.gateway._prepare(request, request.model_id)
+        return request, prepared.input_tokens + prepared.output_tokens
+
+    def fitting_packet(self, case, items, evidence, context, deadline, *, key_points):
+        for surround in (150, 70, 0):
+            packet = packet_data(case, items, evidence, key_points=key_points, surround=surround)
+            if self.prepare(context, deadline, packet)[1] <= FIRST_PACKET_LIMIT:
+                return packet
+        raise JudgePacketTooLarge
+
+    async def local_quota_reset(self, next_packet_tokens):
+        now = int(time())
+        ranked = await self.redis.zrange(DAILY_KEYS[0], 0, -1, withscores=True)
+        if not ranked:
+            return None
+        estimates = await self.redis.hmget(DAILY_KEYS[1], [entry[0] for entry in ranked])
+        total = sum(int(value or 0) for value in estimates)
+        for (_, stamp), estimate in zip(ranked, estimates, strict=True):
+            total -= int(estimate or 0)
+            if total + next_packet_tokens <= DAY_LIMIT:
+                return max(1, stamp + 86401 - now)
+        return None
+
+    async def dispatch(self, request, estimate):
+        if self.tokens_remaining is not None and self.tokens_remaining < estimate:
+            delay = max(0.0, self.reset_at - monotonic())
+            if delay >= time_left() or delay >= request.deadline - monotonic():
+                raise GatewayError("deadline_exceeded")
+            if delay:
+                await asyncio.sleep(delay)
+        if time_left() <= 0:
+            raise GatewayError("deadline_exceeded")
+        reservation = uuid4().hex
+        if not await self.redis.eval(
+            _DAILY_RESERVATION, 3, *DAILY_KEYS, reservation, estimate, DAY_LIMIT
+        ):
+            self.resume_in = await self.local_quota_reset(estimate)
+            raise DailyLimited("local rolling 24h token ceiling")
+        self.daily_rejected = False
+        try:
+            response = await self.gateway.generate(request, optimization=True, fallback=())
+        except GatewayError as exc:
+            if exc.definitive_rejection:
+                await self.redis.eval(_DAILY_RECONCILE, 3, *DAILY_KEYS, reservation, 0)
+            if exc.provider_status == 429 and (
+                self.daily_rejected or self.tokens_remaining is None
+            ):
+                raise DailyLimited("provider daily or unclassified quota response") from None
+            raise
+        if response.input_tokens is not None and response.output_tokens is not None:
+            await self.redis.eval(
+                _DAILY_RECONCILE,
+                3,
+                *DAILY_KEYS,
+                reservation,
+                response.input_tokens + response.output_tokens,
+            )
+        return response
+
+    async def judge_packet(self, context, deadline, packet):
+        correction = None
+        _, points, claims, final_ids = packet
+        for _ in range(2):
+            request, estimate = self.prepare(context, deadline, packet, correction)
+            if estimate > PACKET_LIMIT:
+                raise JudgePacketTooLarge
+            try:
+                response = await self.dispatch(request, estimate)
+            except GatewayError as exc:
+                if exc.provider_status != 429 or self.tokens_remaining is None:
+                    raise
+                delay = max(0, self.reset_at - monotonic())
+                if not 0 < delay < min(time_left(), deadline - monotonic()):
+                    raise
+                await asyncio.sleep(delay)
+                response = await self.dispatch(request, estimate)
+            try:
+                judgment = validate_json(response.text, Judgment)
+            except GatewayError as error:
+                correction = f"{error.code}: return only the requested structured JSON object."
+                continue
+            correction = binding_error(judgment, points, claims, final_ids)
+            if not correction:
+                return judgment
+        raise GatewayError("schema_validation")
+
+    async def judge(self, case, plan, context, deadline, cache, path):
+        raw, final = read_items(plan["raw"]), read_items(plan["final"])
+        evidence = plan["evidence"]
+        points = self.fitting_packet(case, final, evidence, context, deadline, key_points=True)
+        batches = []
+        batch = []
+        for item in (*raw, *final):
+            if item.kind == "open_question":
+                continue
+            try:
+                self.fitting_packet(
+                    case, [*batch, item], evidence, context, deadline, key_points=False
+                )
+            except JudgePacketTooLarge:
+                if not batch:
+                    raise
+                batches.append(batch)
+                batch = []
+            batch.append(item)
+        if batch:
+            batches.append(batch)
+        packets = [
+            points,
+            *(
+                self.fitting_packet(case, batch, evidence, context, deadline, key_points=False)
+                for batch in batches
+            ),
+        ]
+        judged = []
+        for index, packet in enumerate(packets):
+            key = str(index)
+            if key not in cache:
+                result = await self.judge_packet(context, deadline, packet)
+                cache[key] = result.model_dump(mode="json")
+                save(path, cache)
+            judged.append(Judgment.model_validate(cache[key]))
+        combined = Judgment(
+            key_points=judged[0].key_points,
+            scenario_correct=judged[0].scenario_correct,
+            claims={k: v for result in judged[1:] for k, v in result.claims.items()},
+        )
+        return combined, {
+            **score(case, raw, final, combined),
+            "missed_key_points": missed_points(case, plan, combined, raw, final),
+        }
+
+
+def missed_points(case, plan, judgment, raw, final):
+    context = {tuple(anchor) for anchor in plan["context_anchors"]}
+    issues = {issue["item_id"] for issue in plan["validation_issues"]}
+    failures = {}
+    by_id = {item.id: item for item in final}
+    for point in case.key_points:
+        mapped = by_id.get(judgment.key_points[point.id])
+        if (
+            mapped
+            and mapped.kind == point.type
+            and mapped.valid
+            and (mapped.kind == "open_question" or judgment.claims.get(mapped.id) == "supported")
+        ):
+            continue
+        anchors = set(point.acceptable_citations)
+        raw_hits = [item for item in raw if item.kind == point.type and item.anchors & anchors]
+        final_hits = [item for item in final if item.kind == point.type and item.anchors & anchors]
+        if anchors and not context & anchors:
+            cause = "evidence not in context"
+        elif mapped or final_hits:
+            cause = "judge mismatch"
+        elif raw_hits:
+            prefix = {"plan": "p", "not_allowed": "n", "open_question": "q"}[point.type]
+            cause = (
+                "binder rejected"
+                if all(prefix + item.id.rsplit(":", 1)[1] in issues for item in raw_hits)
+                else "verifier rejected"
+            )
+        else:
+            cause = "planner omitted"
+        failures[point.id] = cause
+    return failures
+
+
+async def run_folder(judge, settings, cases, name):
+    folder = ROOT / name
+    rows = []
+    if not folder.exists():
+        return True
+    for case in cases:
+        if time_left() <= 0:
+            return False
+        plan_path = folder / f"{case.id}-result.json"
+        if not plan_path.exists():
+            continue
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        if not plan["schema_valid"]:
+            continue
+        path = folder / f"{case.id}-judged.json"
+        if path.exists():
+            rows.append(json.loads(path.read_text(encoding="utf-8")))
+            continue
+        cache_path = folder / f"{case.id}-judge-packets.json"
+        cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+        row = {
+            k: plan[k]
+            for k in (
+                "id",
+                "planner",
+                "schema_valid",
+                "answer_latency_ms",
+                "input_tokens",
+                "output_tokens",
+                "cost_usd",
+            )
+        }
+        row.update(
+            gc_applicable=any(p.acceptable_citations for p in case.key_points), judge_cost_usd=0
+        )
+        context = RequestContext(RequestBudget(settings.max_cost_per_request_usd))
+        started = monotonic()
+        remaining = min(1800, time_left())
+        stop = False
+        prior_path = folder / f"{case.id}-judge-pending.json"
+        prior = json.loads(prior_path.read_text(encoding="utf-8")) if prior_path.exists() else {}
+        try:
+            async with asyncio.timeout(remaining):
+                result, metrics = await judge.judge(
+                    case, plan, context, started + remaining, cache, cache_path
+                )
+            row.update(metrics, status="judged", judgment=result.model_dump(mode="json"))
+        except DailyLimited as exc:
+            row.update(status="pending_quota", error=str(exc), retry_after_s=judge.resume_in)
+            stop = True
+        except (JudgePacketTooLarge, GatewayError, TimeoutError) as exc:
+            code = exc.code if isinstance(exc, GatewayError) else type(exc).__name__
+            row.update(status="judge_failed", error=code)
+        except Exception as exc:
+            row.update(status="judge_failed", error=type(exc).__name__)
+        row["judge_attempts"] = prior.get("judge_attempts", []) + [
+            a.model_dump(mode="json") for a in context.attempts
+        ]
+        row["attempts"] = [*plan["attempts"], *row["judge_attempts"]]
+        row["judge_latency_ms"] = prior.get("judge_latency_ms", 0) + round(
+            (monotonic() - started) * 1000, 3
+        )
+        row["judge_input_tokens"] = sum(a["input_tokens"] or 0 for a in row["judge_attempts"])
+        row["judge_output_tokens"] = sum(a["output_tokens"] or 0 for a in row["judge_attempts"])
+        print(name, case.id, row["status"], row.get("quality", row.get("error")), flush=True)
+        if stop:
+            save(prior_path, row)
+            return False
+        save(path, row)
+        rows.append(row)
+        scored = [row for row in rows if row["status"] == "judged"]
+        save(
+            folder / "judged-summary.json",
+            {
+                "status": "COMPLETE" if len(scored) == 22 else "PARTIAL",
+                "completed": [row["id"] for row in scored],
+                "metrics": aggregate(scored) if scored else None,
+            },
+        )
+    return True
+
+
+async def main(*, provider_json_mode=False):
+    if time_left() <= 0:
+        return
+    settings = Settings.from_env().model_copy(update={"live_billing_approved": False})
+    models = load_model_registry(Path("config/models-rag-free.yaml"))
+    registry = approved_live_registry(settings, models)
+    pipeline = load_pipeline(Path("config/pipeline-rag-free.yaml"), models)
+    fixed = pipeline.route("judge")
+    judge = registry.models[fixed.model]
+    if judge.config.model != GROQ_MODEL or judge.base_url != GROQ_HOST or fixed.fallback:
+        raise ValueError("Gold may only reach the fixed Groq judge")
+    require_judge_permission(settings, registry, pipeline)
+    cases = sorted(load_cases(Path("eval/scenarios.jsonl")), key=lambda case: case.id)
+    redis = create_redis_client(settings)
+    try:
+        ledger = RedisBudgetStore(redis, settings.total_budget_usd, namespace="rag-saved-judge")
+        await ledger.status()
+        await seed_recent_local_usage(redis)
+        async with ModelGateway(
+            registry,
+            ledger,
+            RedisRateLimiter(redis, namespace="rag-final"),
+            pipeline=pipeline,
+            configured_live_models=frozenset({fixed.model}),
+            retries_per_model=0,
+            attempt_timeout_s=120,
+            connect_timeout_s=30,
+        ) as gateway:
+            active_tokenizer = use_gpt_oss_tokenizer(gateway)
+            print(
+                "Judge token counting:",
+                "GPT-OSS tokenizer" if active_tokenizer else "UTF-8 bytes",
+                flush=True,
+            )
+            harness = SavedJudge(gateway, redis, provider_json_mode=provider_json_mode)
+
+            async def judge_saved_folders():
+                return await run_folder(harness, settings, cases, "flashlite") and await run_folder(
+                    harness, settings, cases, "gemini38"
+                )
+
+            complete = await judge_saved_folders()
+            if not complete and harness.resume_in and harness.resume_in < time_left():
+                print(
+                    f"Judge quota stopped the run; resuming after {harness.resume_in:.0f}s.",
+                    flush=True,
+                )
+                await asyncio.sleep(harness.resume_in)
+                harness.resume_in = None
+                await judge_saved_folders()
+    finally:
+        await redis.aclose()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--provider-json-mode",
+        action="store_true",
+        help="Enforce the exact output schema locally if Groq rejects its native form",
+    )
+    asyncio.run(main(provider_json_mode=parser.parse_args().provider_json_mode))

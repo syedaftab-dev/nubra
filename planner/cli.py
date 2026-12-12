@@ -75,6 +75,11 @@ def parse_args() -> argparse.Namespace:
     optimization_mode = optimize.add_mutually_exclusive_group()
     optimization_mode.add_argument("--mock", action="store_true", default=False)
     optimization_mode.add_argument("--live", dest="mock", action="store_false")
+    optimization_mode.add_argument(
+        "--saved-rag",
+        action="store_true",
+        help="Compare already judged retrieval runs with no provider calls",
+    )
     for command in (query, benchmark):
         command.add_argument("--development", action="store_true")
         command.add_argument("--candidates", type=int, default=32)
@@ -83,6 +88,10 @@ def parse_args() -> argparse.Namespace:
 
 async def run(args: argparse.Namespace) -> dict | list:
     if args.command == "optimize":
+        if getattr(args, "saved_rag", False):
+            from planner.saved_optimization import run_saved_optimization
+
+            return run_saved_optimization(args)
         from planner.optimizer import run_optimizer
 
         return await run_optimizer(args)

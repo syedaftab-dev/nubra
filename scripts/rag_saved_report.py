@@ -1,0 +1,270 @@
+"""Render the saved retrieval run as a short, submission-facing report."""
+
+import json
+import random
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import yaml
+
+from planner.evaluation import aggregate
+from planner.saved_optimization import CONFIGS, ROOT, notional_cost
+
+REPORT = Path("reports/final_results.md")
+BACKUP = Path("data/processed/full-context/run-flash-lite-obligations")
+ABBR = {
+    "evidence not in context": "context",
+    "planner omitted": "planner",
+    "binder rejected": "binder",
+    "verifier rejected": "verifier",
+    "judge mismatch": "judge",
+}
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def by_id(folder, suffix):
+    return {row["id"]: row for row in map(load, sorted(folder.glob(f"S*-{suffix}.json")))}
+
+
+def num(value):
+    return "—" if value is None else f"{value:.3f}"
+
+
+def rate(row, label):
+    count = row.get(f"{label}_claims", 0)
+    return f"{row[f'{label}_unsupported'] / count:.0%}" if count else "—"
+
+
+def render_cell(plan, judgment):
+    if judgment:
+        if judgment["status"] != "judged":
+            return f"{judgment['status']} ({judgment['error']})"
+        values = "/".join(num(judgment[key]) for key in ("kp", "gc", "st", "quality"))
+        misses = Counter(ABBR[v] for v in judgment.get("missed_key_points", {}).values())
+        counts = ", ".join(f"{k} {v}" for k, v in sorted(misses.items()))
+        return f"{values}; {rate(judgment, 'raw')}→{rate(judgment, 'final')}" + (
+            f"; {counts}" if counts else ""
+        )
+    if plan:
+        if "error" in plan:
+            stage = next(
+                (
+                    attempt["stage"]
+                    for attempt in reversed(plan["attempts"])
+                    if attempt["error_type"] == plan["error"]
+                ),
+                None,
+            )
+            return f"plan_failed ({stage + ': ' if stage else ''}{plan['error']})"
+        return "answer saved; judge pending"
+    return "not attempted"
+
+
+def sample_claims(plans, judgments):
+    items = []
+    for model in CONFIGS:
+        for case_id, row in judgments[model].items():
+            if row["status"] != "judged":
+                continue
+            for item in plans[model][case_id]["final"]:
+                if item["kind"] == "open_question" or not item["quote_texts"]:
+                    continue
+                cite, quote = item["quote_texts"][0]
+                source = plans[model][case_id]["evidence"][cite]
+                items.append(
+                    (
+                        model,
+                        case_id,
+                        item["text"][0],
+                        quote,
+                        source["document"],
+                        source["page"],
+                        row["judgment"]["claims"][item["id"]],
+                    )
+                )
+    if len(items) >= 15:
+        return items, "live retrieval answers"
+    # Keep the requested audit sample available even if live judging is blocked.
+    items = []
+    for path in sorted(BACKUP.glob("S*-answer.json")):
+        case = path.name.split("-")[0]
+        mark = BACKUP / f"{case}-judge.json"
+        if not mark.exists():
+            continue
+        answer, labels = load(path)["answer"], load(mark)["claims"]
+        for collection, field in (("plan", "step"), ("not_allowed", "what")):
+            for i, item in enumerate(answer[collection], 1):
+                item_id = f"final:{collection}:{i}"
+                if item_id not in labels or not item["citations"]:
+                    continue
+                cite = item["citations"][0]
+                items.append(
+                    (
+                        "reference",
+                        case,
+                        item[field],
+                        cite["quote"],
+                        cite["document"],
+                        cite["page"],
+                        labels[item_id],
+                    )
+                )
+    return items, "saved Flash-Lite full-context reference"
+
+
+def excerpt(text, limit):
+    words = text.split()
+    return " ".join(words[:limit]).replace("|", "\\|") + ("…" if len(words) > limit else "")
+
+
+def main():
+    tariffs = yaml.safe_load(Path("config/rag-notional-prices.yaml").read_text(encoding="utf-8"))[
+        "prices"
+    ]
+    plans = {name: by_id(ROOT / name, "result") for name in CONFIGS}
+    judged = {}
+    for name in CONFIGS:
+        judged[name] = by_id(ROOT / name, "judge-pending") | by_id(ROOT / name, "judged")
+    optimizer_path = ROOT / "optimization.json"
+    optimization = load(optimizer_path) if optimizer_path.exists() else {}
+    lines = [
+        "# Nubra retrieval evaluation",
+        "",
+        "Gold went only to the fixed Groq GPT-OSS 120B judge. Retrieval collection ran without judging. Models and judgments are reported separately.",
+        "",
+    ]
+    rejected = list(ROOT.glob("*/S*-judge-native-rejected.json"))
+    if rejected:
+        lines += [
+            f"Groq rejected {len(rejected)} native strict-schema packets with HTTP 400. "
+            "The single format recovery used Groq JSON mode with the same exact local ID checks and unchanged rubric. The rejected records are preserved.",
+            "",
+        ]
+    for name in CONFIGS:
+        plan = plans[name]
+        evaluated = judged[name]
+        scored = [r for r in evaluated.values() if r["status"] == "judged"]
+        successful_plans = [r for r in plan.values() if r["schema_valid"]]
+        judge_input = sum(r["judge_input_tokens"] for r in evaluated.values())
+        judge_output = sum(r["judge_output_tokens"] for r in evaluated.values())
+        serving_input = sum(r["input_tokens"] for r in plan.values())
+        serving_output = sum(r["output_tokens"] for r in plan.values())
+        cost = (
+            sum(
+                notional_cost(r["attempts"], tariffs, include_judge=False) for r in successful_plans
+            )
+            / len(successful_plans)
+            if successful_plans
+            else None
+        )
+        label = "COMPLETE" if len(scored) == 22 else "PARTIAL"
+        lines += [
+            f"- **{name} {label}**. {len(successful_plans)}/22 verified answers saved, {len(scored)}/22 scored. Serving tokens {serving_input:,} input / {serving_output:,} output. Groq judge tokens {judge_input:,} input / {judge_output:,} output."
+        ]
+        if cost is not None:
+            lines[-1] += f" Mean serving list-price estimate USD {cost:.6f} per saved answer."
+        if scored:
+            m = aggregate(scored)
+            counts = Counter(
+                cause for r in scored for cause in r.get("missed_key_points", {}).values()
+            )
+            shown = ", ".join(f"{key} {value}" for key, value in counts.most_common()) or "none"
+            lines += [
+                f"  KP {num(m['kp'])}, GC {num(m['gc'])}, ST {num(m['st'])}, Q {num(m['quality'])}. "
+                f"Hallucination {rate(m, 'raw')}→{rate(m, 'final')} ({m['raw_unsupported']}/{m['raw_claims']}→{m['final_unsupported']}/{m['final_claims']}). Serving latency p50 {m['p50_latency_ms'] / 1000:.1f}s / p95 {m['p95_latency_ms'] / 1000:.1f}s.",
+                f"  Missed key-point cause estimates: {shown}.",
+            ]
+    pending = [
+        (name, row)
+        for name in CONFIGS
+        for row in judged[name].values()
+        if row["status"] == "pending_quota"
+    ]
+    if pending:
+        name, row = pending[0]
+        path = ROOT / name / f"{row['id']}-judge-pending.json"
+        delay = row.get("retry_after_s")
+        if delay:
+            ist = timezone(timedelta(hours=5, minutes=30))
+            resume = datetime.fromtimestamp(path.stat().st_mtime, ist) + timedelta(seconds=delay)
+            lines += [
+                f"- The judge paused at {name} {row['id']} under the rolling quota guard. Next local quota release estimate: {resume:%d %b %H:%M} IST."
+            ]
+    summary = ROOT / "gemini38/summary.json"
+    reserved = load(summary).get("planner_requests_reserved", 0) if summary.exists() else 0
+    dispatched = Counter(
+        row.get("quota_day", "unknown")
+        for row in plans["gemini38"].values()
+        for attempt in row["attempts"]
+        if attempt["model_id"] == "gemini-rag-planner"
+    )
+    per_window = ", ".join(f"{day}: {count}" for day, count in sorted(dispatched.items()))
+    lines += [
+        "",
+        f"Gemini 3.8 recorded {sum(dispatched.values())} new attempted dispatches "
+        f"({reserved} reservations), after four previously reported requests. "
+        f"Case-completion quota windows (Pacific date): {per_window or 'none'}. "
+        "Completed verified IDs: "
+        + (", ".join(k for k, r in plans["gemini38"].items() if r["schema_valid"]) or "none")
+        + ".",
+        "Hallucination is measured before and after verifier/repair processing using the unchanged scorer. Cause labels use saved context anchors and citation issues; they are diagnostic estimates.",
+        "",
+        "| Case | Flash-Lite: KP/GC/ST/Q; hallucination; misses | Gemini 3.8: KP/GC/ST/Q; hallucination; misses |",
+        "|---|---|---|",
+    ]
+    for i in range(1, 23):
+        cid = f"S{i:02d}"
+        lines += [
+            "| "
+            + cid
+            + " | "
+            + " | ".join(
+                render_cell(plans[name].get(cid), judged[name].get(cid)) for name in CONFIGS
+            )
+            + " |"
+        ]
+    lines += ["", "## Selection", ""]
+    if optimization:
+        lines += [
+            f"Saved-results optimizer returned **{optimization['status']}**. Total notional search expenditure USD {optimization['notional_spend_usd']}, budget USD 5, provider calls during selection 0.",
+            f"Selected combination: {optimization.get('selected') or 'none'}. Complete 22-case results and all quality, schema, and hallucination gates are required. See [optimizer table](optimize.csv).",
+        ]
+    else:
+        lines += ["Saved-results optimizer did not complete. See [optimizer table](optimize.csv)."]
+    lines += [
+        "Serving cost uses dated list prices and recorded usage, excluding judging. Unreported reasoning may increase this estimate. Unknown attempt usage uses the reserved amount. Actual free-route cost recorded by the gateway was USD 0.",
+        "",
+        "## Reference and manual check",
+        "",
+        "Earlier full-context Flash-Lite is a separate **PARTIAL 21/22** reference, mean Q 0.496 and hallucination 25%→25%. S03 exceeded the original Groq limit. No new full-context inference ran. See [diagnosis](diagnosis.md).",
+        "Prompt choices were previously tuned against these same 22 scenarios. The runs are optimization-split measurements.",
+        "",
+    ]
+    sample, description = sample_claims(plans, judged)
+    lines += [
+        f"Seed 42 sampled {min(15, len(sample))} affirmative claims from {description}. Displayed quotes are excerpts.",
+        "",
+        "| Run / case | Claim excerpt | Quote excerpt | Judge |",
+        "|---|---|---|---|",
+    ]
+    for model, case, claim, quote, doc, page, label in random.Random(42).sample(
+        sample, min(15, len(sample))
+    ):
+        lines += [
+            f"| {model} {case} | {excerpt(claim, 14)} | “{excerpt(quote, 12)}” (doc_{doc[:2]} p{page}) | {label} |"
+        ]
+    lines += [
+        "",
+        "Missing or failed judgments remain outside the averages. The local case files retain the full drafts, answers, usage, and any judge errors.",
+    ]
+    assert len(lines) < 100
+    REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Wrote {len(lines)} lines to {REPORT}")
+
+
+if __name__ == "__main__":
+    main()

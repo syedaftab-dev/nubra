@@ -1,0 +1,206 @@
+"""Select the cheapest qualifying configuration from already judged retrieval cases."""
+
+import csv
+import hashlib
+import io
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import yaml
+
+from planner.evaluation import aggregate, load_cases
+from planner.gateway.routing import SelectedConfig
+from planner.optimizer import atomic_text
+
+ROOT = Path("data/processed/rag-final/saved")
+CONFIGS = {
+    "flashlite": "gemini-rag-lite",
+    "gemini38": "gemini-rag-planner",
+}
+PROVIDER_MODELS = {
+    "gemini-rag-lite": "gemini-3.5-flash-lite",
+    "gemini-rag-planner": "gemini-3.8-flash",
+}
+RUN_PREFIX = "rag-saved-"
+
+
+def json_file(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def notional_cost(attempts, prices, *, include_judge):
+    total = Decimal(0)
+    for attempt in attempts:
+        if attempt["stage"] == "judge" and not include_judge:
+            continue
+        if attempt["outcome"] == "rejected" and all(
+            attempt[f"{field}_tokens"] is None for field in ("input", "output")
+        ):
+            continue
+        rate = prices[attempt["model_id"]]
+        for field in ("input", "output"):
+            used = attempt[f"{field}_tokens"]
+            if used is None:
+                used = attempt[f"reserved_{field}_tokens"]
+            total += Decimal(str(rate[field])) * used
+    return total / 1_000_000
+
+
+def candidate(name, planner, case_ids, prices, config_fingerprint):
+    folder = ROOT / name
+    plans = [json_file(path) for path in sorted(folder.glob("S*-result.json"))]
+    judgments = [json_file(path) for path in sorted(folder.glob("S*-judged.json"))]
+    pending = [json_file(path) for path in sorted(folder.glob("S*-judge-pending.json"))]
+    all_judged = {row["id"]: row for row in judgments}
+    scored = [row for row in judgments if row["status"] == "judged" and row["schema_valid"]]
+    if any(row.get("planner") != name for row in (*scored, *plans)):
+        raise ValueError("Saved results use a different planner")
+    for row in scored:
+        model_ids = {
+            a["model_id"]
+            for a in row["attempts"]
+            if a["stage"] == "planner" and a["outcome"] == "success"
+        }
+        judge_ids = {
+            a["actual_provider_model"] for a in row["judge_attempts"] if a["outcome"] == "success"
+        }
+        if model_ids != {planner} or judge_ids != {"openai/gpt-oss-120b"}:
+            raise ValueError("Saved attempt models do not match the controlled configuration")
+    complete = len(scored) == len(case_ids) and {row["id"] for row in scored} == case_ids
+    metrics = aggregate(scored) if scored else {}
+    # Judged records include previous pending usage. Only count pending for cases
+    # without a final judged row, and serving attempts are already in plan files.
+    spend = sum(
+        (notional_cost(row["attempts"], prices, include_judge=True) for row in plans),
+        Decimal(0),
+    ) + sum(
+        (
+            notional_cost(row["judge_attempts"], prices, include_judge=True)
+            for row in [*judgments, *(row for row in pending if row["id"] not in all_judged)]
+        ),
+        Decimal(0),
+    )
+    mean_cost = (
+        sum(
+            (notional_cost(row["attempts"], prices, include_judge=False) for row in scored),
+            Decimal(0),
+        )
+        / len(scored)
+        if scored
+        else None
+    )
+    row = {
+        "mode": "retrieval",
+        "run_id": RUN_PREFIX + name,
+        "phase": "saved_finalist",
+        "analyzer": "gemini-3.5-flash-lite",
+        "planner": PROVIDER_MODELS[planner],
+        "verifier": "gemini-3.5-flash-lite",
+        "judge": "Groq openai/gpt-oss-120b",
+        "status": "completed" if complete else "not evaluated",
+        "trial_error": "" if complete else "Incomplete 22-case judged split",
+        "case_count": len(scored),
+        "final_completed": len(scored),
+        "quality": metrics.get("quality"),
+        "kp": metrics.get("kp"),
+        "gc": metrics.get("gc"),
+        "st": metrics.get("st"),
+        "hallucination": metrics.get("final_hallucination_rate"),
+        "raw_hallucination_rate": metrics.get("raw_hallucination_rate"),
+        "final_hallucination_rate": metrics.get("final_hallucination_rate"),
+        "cost_per_answer_usd": mean_cost,
+        "notional_cost_per_answer_usd": mean_cost,
+        "search_cost_usd": spend,
+        "optimizer_search_spend_usd": spend,
+        "p50_latency_ms": metrics.get("p50_latency_ms"),
+        "p95_latency_ms": metrics.get("p95_latency_ms"),
+        "fingerprint": config_fingerprint,
+        "reason": "" if complete else "Partial metrics are descriptive only",
+        "failures": json.dumps(
+            {r["id"]: r.get("error") for r in [*plans, *judgments] if r.get("error")},
+            sort_keys=True,
+        ),
+    }
+    return row, metrics, complete, mean_cost, spend
+
+
+def run_saved_optimization(args):
+    if not args.budget_usd.is_finite() or args.budget_usd <= 0 or not 0.8 <= args.min_quality <= 1:
+        raise ValueError("Use a positive budget and a quality gate from 0.80 to 1.00")
+    ids = {case.id for case in load_cases(args.eval)}
+    tariffs = Path("config/rag-notional-prices.yaml")
+    pricing = yaml.safe_load(tariffs.read_text(encoding="utf-8"))
+    if pricing.get("notional_pricing") is not True:
+        raise ValueError("Expected list prices marked notional")
+    path = args.output / "optimize.csv"
+    rows = []
+    fields = []
+    if path.exists():
+        with path.open(encoding="utf-8", newline="") as stream:
+            reader = csv.DictReader(stream)
+            fields = reader.fieldnames or []
+            rows = [row for row in reader if not row["run_id"].startswith(RUN_PREFIX)]
+    total = Decimal(0)
+    feasible = []
+    trials = []
+    for name, planner in CONFIGS.items():
+        digest = hashlib.sha256(b"retrieval\0")
+        path_pipeline = (
+            "pipeline-rag-flashlite.yaml" if name == "flashlite" else "pipeline-rag-free.yaml"
+        )
+        for source in (
+            args.eval,
+            tariffs,
+            Path("config") / path_pipeline,
+            Path("config/models-rag-free.yaml"),
+            Path("scripts/rag_final_evaluation.py"),
+            Path("scripts/rag_saved_judge.py"),
+            Path("planner/evaluation.py"),
+        ):
+            digest.update(hashlib.sha256(source.read_bytes()).digest())
+        row, metrics, complete, mean_cost, spend = candidate(
+            name, planner, ids, pricing["prices"], digest.hexdigest()
+        )
+        total += spend
+        qualifies = (
+            complete and metrics.get("passed", False) and metrics["quality"] >= args.min_quality
+        )
+        trials.append(row)
+        if qualifies:
+            feasible.append((mean_cost, planner, name))
+    funded = total <= args.budget_usd
+    winner = min(feasible) if feasible and funded else None
+    eligible_names = {entry[2] for entry in feasible} if funded else set()
+    for row in trials:
+        row["passed"] = row["run_id"][len(RUN_PREFIX) :] in eligible_names
+        rows.append(row)
+        fields = list(dict.fromkeys([*fields, *row.keys()]))
+    args.output.mkdir(parents=True, exist_ok=True)
+    result = io.StringIO()
+    writer = csv.DictWriter(result, fieldnames=fields, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    atomic_text(path, result.getvalue())
+    if winner:
+        selected = SelectedConfig.model_validate(
+            {
+                "stages": {
+                    "analyzer": "gemini-rag-lite",
+                    "planner": winner[1],
+                    "verifier": "gemini-rag-lite",
+                    "judge": "groq-rag-judge",
+                }
+            }
+        )
+        selected_path = args.selected or Path("config/selected.yaml")
+        atomic_text(selected_path, yaml.safe_dump(selected.model_dump(exclude_none=True)))
+    return {
+        "status": "selected" if winner else "infeasible",
+        "source": "saved retrieval judgments",
+        "new_model_calls": 0,
+        "selected": winner[2] if winner else None,
+        "notional_spend_usd": str(total),
+        "within_budget": funded,
+        "completed": {row["run_id"]: row["case_count"] for row in trials},
+    }

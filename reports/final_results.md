@@ -1,75 +1,74 @@
-# Nubra final measured results
+# Nubra retrieval evaluation
 
-## Approved retrieval follow-up (both PARTIAL)
+Gold went only to the fixed Groq GPT-OSS 120B judge. Retrieval collection ran without judging. Models and judgments are reported separately.
 
-| Planner | Scored | S05 outcome | Input / visible output tokens | Wall time | Groq judge tokens |
-|---|---:|---|---:|---:|---:|
-| Gemini 3.5 Flash-Lite | 0/22 | First request failed planner schema validation. One structured-output fix produced a verified answer, but the judge labelled the key-point IDs instead of the raw/final claim IDs. The scoring validator rejected the result. | 11,634 / 1,261 | 123.422s | 1,656 |
-| Gemini 3.8 Flash, medium | 0/22 | Planner and verifier succeeded. Local judge admission blocked the packet above 8,000 TPM before sending it to Groq. This was not a provider quota error. | 11,015 / 1,278 | 131.495s | 0 |
+Groq rejected 4 native strict-schema packets with HTTP 400. The single format recovery used Groq JSON mode with the same exact local ID checks and unchanged rubric. The rejected records are preserved.
 
-S05 metrics for both configurations are unscored, including KP, GC, ST, Q, and hallucination. S19 and S01?S04/S06?S22 were not run. No per-key-point outcome can be assigned without a valid judgment. The first Flash-Lite attempt recorded 7,887 input and 648 visible output tokens in 63.833s.
-Gemini 3.8 used 32,768 output tokens as its cap and reserved 65,032 tokens on the actual planner call. S05 completed planning within that reservation. This follow-up used **one** Gemini 3.8 request, bringing known workspace requests that day to **four** including the earlier synthetic check and two earlier RAG calls. External account usage is unverified.
-Groq received gold only on Flash-Lite's authorized judge call. Both Vaaya free GPT-OSS probes passed and both routes were approved for scenario processing. They have no complete evaluation and remain unevaluated for optimization. NVIDIA's catalog listed no DeepSeek V4. See [provider preflight](rag-provider-preflight.md).
-Stage F and the live optimizer did not run. There is no complete scored RAG configuration, no measured selection, and no written selected configuration. The [optimizer CSV](optimize.csv) retains the mock rows and records these checkpoint outcomes.
+- **flashlite COMPLETE**. 22/22 verified answers saved, 22/22 scored. Serving tokens 356,335 input / 23,742 output. Groq judge tokens 54,850 input / 8,284 output. Mean serving list-price estimate USD 0.008824 per saved answer.
+  KP 0.560, GC 0.218, ST 0.530, Q 0.493. Hallucination 20%→10% (7/35→3/31). Serving latency p50 180.3s / p95 244.2s.
+  Missed key-point cause estimates: planner omitted 17, evidence not in context 7, judge mismatch 7.
+- **gemini38 PARTIAL**. 16/22 verified answers saved, 9/22 scored. Serving tokens 278,118 input / 32,385 output. Groq judge tokens 50,768 input / 5,497 output. Mean serving list-price estimate USD 0.017150 per saved answer.
+  KP 0.847, GC 0.569, ST 0.380, Q 0.698. Hallucination 11%→0% (4/38→0/36). Serving latency p50 179.2s / p95 294.3s.
+  Missed key-point cause estimates: judge mismatch 4, planner omitted 2, evidence not in context 1.
+- The judge paused at gemini38 S16 under the rolling quota guard. Next local quota release estimate: 12 Dec 22:51 IST.
 
-## Earlier retrieval attempts (PARTIAL)
+Gemini 3.8 recorded 18 new attempted dispatches (18 reservations), after four previously reported requests. Case-completion quota windows (Pacific date): 2026-12-11: 9, 2026-12-12: 9. Completed verified IDs: S01, S02, S03, S04, S05, S06, S07, S08, S15, S16, S17, S18, S19, S20, S21, S22.
+Hallucination is measured before and after verifier/repair processing using the unchanged scorer. Cause labels use saved context anchors and citation issues; they are diagnostic estimates.
 
-**Retrieval baseline PARTIAL (0/22 scored).** The evaluation stopped at S05 before judging after the one recovery attempt. No RAG KP, GC, ST, Q, hallucination, or p50/p95 is available. S19 and all other retrieval cases were not reached.
-
-| RAG case | KP | GC | ST | Q | Outcome |
-|---|---:|---:|---:|---:|---|
-| S05 | ? | ? | ? | ? | Planner timed out at 20 s; then HTTP 200 with output exhausted at the 8,192-token cap |
-| S01?S04, S06?S22 | ? | ? | ? | ? | Checkpoint gate stopped the run before these cases |
-
-S05 evaluation wall time was 80.217 s on the first attempt and 129.240 s on the recovery. The planner's second response recorded 8,405 input and 328 visible output tokens. The two attempts recorded 8,861 input and 745 visible output tokens across both stages. One dispatched planner request has unknown usage.
-Known-token list-price lower bound across the two failed attempts: USD 0.008713. Confirmed dollar charges recorded by the free route were USD 0. No completed-answer cost, before/after optimizer cost, or RAG latency percentile can be estimated from these attempts.
-
-## Optimizer and targeted retrieval fix
-
-| Planner | Flash-Lite verifier | Vaaya 20B verifier |
+| Case | Flash-Lite: KP/GC/ST/Q; hallucination; misses | Gemini 3.8: KP/GC/ST/Q; hallucination; misses |
 |---|---|---|
-| Gemini 3.8 Flash | PARTIAL, 0/22, no Q | not evaluated |
-| NVIDIA DeepSeek V4 Flash | not evaluated | not evaluated |
-| Vaaya GPT-OSS 120B | not evaluated | not evaluated |
-| Groq GPT-OSS 120B | not evaluated | not evaluated |
+| S01 | 0.143/0.000/0.250/0.136; 0%→0%; context 2, planner 4 | 0.286/0.286/0.250/0.279; 0%→0%; context 1, judge 2, planner 2 |
+| S02 | 0.000/0.000/0.000/0.000; 0%→0%; context 3, planner 3 | 1.000/0.500/0.333/0.767; 17%→0% |
+| S03 | 0.000/0.000/0.333/0.067; 100%→100%; context 1, judge 1, planner 1 | 1.000/0.333/0.333/0.733; 20%→0% |
+| S04 | 1.000/0.000/0.333/0.667; 0%→0% | 1.000/0.500/0.333/0.767; 0%→0% |
+| S05 | 1.000/1.000/1.000/1.000; 0%→0% | 1.000/1.000/0.333/0.867; 0%→0% |
+| S06 | 0.333/0.000/0.000/0.200; 0%→0%; planner 2 | 1.000/0.667/0.333/0.800; 17%→0% |
+| S07 | 0.333/0.333/0.000/0.267; 0%→0%; judge 1, planner 1 | 0.333/0.333/0.000/0.267; 0%→0%; judge 2 |
+| S08 | 0.500/0.500/0.500/0.500; 0%→0%; judge 1 | 1.000/1.000/0.500/0.900; 0%→0% |
+| S09 | 1.000/0.000/0.667/0.733; 0%→0% | plan_failed (planner: connection_error) |
+| S10 | 0.500/0.500/0.500/0.500; 0%→0%; planner 1 | plan_failed (analyzer: connection_error) |
+| S11 | 0.500/0.500/1.000/0.600; 0%→0%; planner 1 | plan_failed (analyzer: connection_error) |
+| S12 | 1.000/0.000/0.667/0.733; 0%→0% | plan_failed (analyzer: connection_error) |
+| S13 | 0.500/0.500/1.000/0.600; 0%→0%; planner 1 | plan_failed (analyzer: connection_error) |
+| S14 | 0.500/0.500/0.667/0.533; 50%→0%; judge 1 | plan_failed (analyzer: connection_error) |
+| S15 | 0.500/0.000/0.750/0.450; 100%→100%; judge 1 | 1.000/0.500/1.000/0.900; 50%→0% |
+| S16 | 0.500/0.250/0.667/0.483; 0%→0%; context 1, judge 1 | pending_quota (local rolling 24h token ceiling) |
+| S17 | 0.500/0.000/0.667/0.433; 50%→50%; judge 1 | answer saved; judge pending |
+| S18 | 0.000/0.000/0.250/0.050; 100%→—; planner 2 | answer saved; judge pending |
+| S19 | 1.000/0.000/0.500/0.700; 0%→0% | answer saved; judge pending |
+| S20 | 0.500/0.500/0.250/0.450; 50%→0%; planner 1 | answer saved; judge pending |
+| S21 | 1.000/0.000/0.667/0.733; 0%→0% | answer saved; judge pending |
+| S22 | 1.000/—/1.000/1.000; —→— | answer saved; judge pending |
 
-The requested live search has no complete scored configuration. The optimizer command was not dispatched, no search spend was incurred, and no qualifying combination or best measured RAG Q exists. The candidate combinations and blockers are recorded in [optimize.csv](optimize.csv). No selected configuration was written.
-Stage F was not triggered because there is no scored RAG result or RAG miss distribution. The sparse context remained at 12 chunks.
+## Selection
 
-## Provider and reproducibility notes
+Saved-results optimizer returned **infeasible**. Total notional search expenditure USD 0.67790230, budget USD 5, provider calls during selection 0.
+Selected combination: none. Complete 22-case results and all quality, schema, and hallucination gates are required. See [optimizer table](optimize.csv).
+Serving cost uses dated list prices and recorded usage, excluding judging. Unreported reasoning may increase this estimate. Unknown attempt usage uses the reserved amount. Actual free-route cost recorded by the gateway was USD 0.
 
-- Four synthetic JSON checks returned HTTP 200. Gemini 3.8 used one synthetic request and two RAG planner requests in this task. No new full-context call was dispatched. Account-wide use outside this run is unknown.
-- NVIDIA's hosted route is deprecated. Vaaya has no workspace credential and its 200k shared TPD covers at most 20 requests at 10k tokens each before output. Groq's published 8k TPM excludes the 10k-token planner envelope. The fixed Groq judge's 22 first attempts could reserve up to 176k of its 200k TPD. See [provider preflight](rag-provider-preflight.md).
-- The prior full-context Gemini 3.8 run completed 0 cases and dispatched 0 requests in the recorded launches. Launch one hit unavailable Redis. Launch two hit a shared-credential quota-group conflict. Freeze commit: `841cad96c0a6cbe5a6f33d704d9f1f55900b1bee`.
-- The earlier committed diagnosis and full-context fixes were reused. The retrieval prompt did not receive a second tuning round. The earlier full-context prompt was tuned on these same 22 scenarios. These results do not establish holdout performance.
-- Retrieval configuration fingerprint (mode, dataset, prompts and model configuration): `e95ed996d18804292cdaa212c86a9ea8eece555f3602faf988f5face24109879`.
+## Reference and manual check
 
-## Flash-Lite full-context backup (PARTIAL, 21/22)
+Earlier full-context Flash-Lite is a separate **PARTIAL 21/22** reference, mean Q 0.496 and hallucination 25%→25%. S03 exceeded the original Groq limit. No new full-context inference ran. See [diagnosis](diagnosis.md).
+Prompt choices were previously tuned against these same 22 scenarios. The runs are optimization-split measurements.
 
-Q 0.496, KP 0.556, GC 0.267, ST 0.548. Hallucination was 25% before verification (12/48) and 25% after verification (8/32). Full-context repair was disabled.
-Recorded tokens 3,771,204 input and 22,201 output. Answer latency p50 122.9 s and p95 194.1 s. Recorded free-tier cost USD 0.00.
-S03 was unscored because its 8,198-token estimate exceeded the 8,000 TPM limit. S01, S04, S10 and S11 scored zero. Other citation and judge mapping failures are detailed in [diagnosis.md](diagnosis.md).
+Seed 42 sampled 15 affirmative claims from live retrieval answers. Displayed quotes are excerpts.
 
-## Manual-check sample from the scored Flash-Lite reference
-
-Seed 42 sampled 15 final affirmative claims with citations and saved Groq labels. Quotes are shortened to the first 12 words for this table.
-
-| Case / claim | Claim excerpt | Cited quote excerpt and anchor | Judge label |
+| Run / case | Claim excerpt | Quote excerpt | Judge |
 |---|---|---|---|
-| S05 plan 2 | Ensure the deposit is held in the specified permissible forms and marked as a lien in? | ?The deposit shall be marked as lien in favour of Research Analyst?? (doc_15 p7) | supported |
-| S01 plan 1 | Establish Secure API Access and Whitelisting | ?not permit open APIs and allow access only through a unique vendor?? (doc_01 p3) | unsupported |
-| S14 not_allowed 1 | Failing to tag below-threshold client algorithmic orders or incorrectly assuming individual registration applications are necessary for? | ?client will not be required to register for algorithmic trading from the?? (doc_03 p3) | supported |
-| S06 plan 1 | Provide a primary static IP address and an additional static IP address for connectivity redundancy. | ?The client may give only one static IP address (primary), or provide?? (doc_03 p2) | supported |
-| S21 not_allowed 1 | Providing every algorithmic trading customer with a single shared API key and disregarding regulatory requirements is? | ?not permit open APIs and allow access only through a unique vendor?? (doc_01 p3) | supported |
-| S18 plan 1 | Apply for provisional empanelment with the exchange since applicants lacking completed ISO 27001:2022 certification may be? | ?provisional empanelment subject to completion of the ISO certification within 3 months?? (doc_08 p3) | supported |
-| S04 plan 1 | Report modifications to the exchange and obtain prior registration or approval before effecting any changes to? | ?the broker shall seek approval from the Exchange for any modification or?? (doc_01 p3) | partial |
-| S19 plan 1 | Do not retain call recordings for institutional investor communications because institutional clients are explicitly exempt from? | ?Provided that the requirement to maintain call recordings of communications with clients?? (doc_14 p21) | supported |
-| S02 plan 2 | Host the retail algorithmic strategy on the respective trading member's (broker's) server environment so that order? | ?All Retail Algorithms, including those provided by empanelled Algo providers should be?? (doc_11 p46) | supported |
-| S13 plan 1 | Apply for fresh registration and maintain an updated research report when changing black-box algorithm decision logic. | ?In case of any change in the logic governing the algo, register?? (doc_01 p5) | supported |
-| S09 plan 1 | The fintech app must register as an exchange-empanelled Algo Provider acting as an agent to the? | ?For the purpose of provision of algo trading through APIs, brokers shall?? (doc_01 p2) | supported |
-| S02 plan 1 | Register as a Research Analyst with SEBI and get empanelled as an Algo Provider with the? | ?Register as a Research Analyst and maintain a detailed research report for?? (doc_01 p5) | supported |
-| S09 not_allowed 1 | Placing user orders through a broker API using one shared API key without individual client identification? | ?not permit open APIs and allow access only through a unique vendor?? (doc_01 p3) | supported |
-| S08 plan 1 | An individual tech-savvy client is exempt from personally attending monthly mock trading sessions. | ?Individual Tech savvy client is not required to participate in the monthly?? (doc_11 p21) | supported |
-| S01 not_allowed 1 | Permitting open APIs or allowing retail clients to connect via API without a unique API key? | ?not permit open APIs and allow access only through a unique vendor?? (doc_01 p3) | unsupported |
+| flashlite S09 | Use unique vendor client specific API keys and whitelisted static IPs for each user… | “access is being provided only through a unique vendor client specific API…” (doc_03 p6) | supported |
+| flashlite S02 | Using a client API/algo facility to execute transactions on behalf of other persons or… | “The client shall ensure that API/ALGO PROVIDER facility provided by the Broker…” (doc_07 p1) | supported |
+| gemini38 S01 | Allowing algorithmic strategies to place or execute orders using the Market Order order type. | “Algo orders with order type as Market Order are not permitted.” (doc_11 p40) | supported |
+| gemini38 S01 | Route all API-driven retail algorithmic orders through an electronic risk management system enforcing mandatory… | “Trading member shall ensure that all algorithmic orders are routed through electronic…” (doc_11 p48) | supported |
+| gemini38 S15 | Subject to regulatory qualification regarding co-development, trading members must verify that the client qualifies… | “such clients meet the requirements of the SEBI definition of ‘Tech-savvy’ Retail…” (doc_12 p2) | supported |
+| flashlite S06 | Map the client's multiple API keys to the primary and secondary static IP addresses… | “The client may give only one static IP address (primary), or provide…” (doc_03 p2) | supported |
+| gemini38 S04 | Submit the proposed logic modifications to the stock exchange and obtain prior exchange registration… | “If there are any changes to the logic of a broker-generated algorithm,…” (doc_03 p4) | supported |
+| flashlite S04 | Releasing changes to an algorithm logic without prior registration or approval from the exchange. | “Any modifications / Change to the registered decision support tool / Algorithm…” (doc_11 p39) | supported |
+| gemini38 S03 | Provide the broker with the mandatory tech-savvy client undertakings and host the algorithm using… | “Trading Members who are registering such "Tech-Savvy Retail Client" shall take an…” (doc_12 p2) | supported |
+| gemini38 S07 | Obtain exchange registration and unique algo tagging for the retail strategy, ensuring it is… | “The facility of algo trading shall be provided by the broker only…” (doc_05 p12) | supported |
+| gemini38 S01 | Providing static IP API connectivity to retail clients who do not qualify as Tech-savvy… | “Trading Members and Algo Providers must not, under any circumstances, provide Static…” (doc_12 p2) | supported |
+| flashlite S04 | Report modifications to the exchange and update necessary approvals | “If there are any changes to the logic of a broker-generated algorithm,…” (doc_03 p4) | supported |
+| gemini38 S02 | Maintain a detailed research report for the algorithm, confirm maintenance to exchanges, and qualify… | “Register as a Research Analyst and maintain a detailed research report for…” (doc_01 p5) | supported |
+| flashlite S19 | Maintain records of interactions for institutional investor clients to support potential client grievances. | “Hence, RAs/research entities shall ensure compliance with the provision for maintenance of…” (doc_15 p97) | supported |
+| flashlite S02 | Route all algorithmic orders through broker servers located in India with proper systems and… | “The Algorithmic orders are routed through broker servers located in India.” (doc_11 p39) | supported |
 
-The remaining assignment gaps are a complete real retrieval evaluation, calibrated cost and latency on that run, and a cheapest qualifying configuration. Saved raw artifacts remain local.
+Missing or failed judgments remain outside the averages. The local case files retain the full drafts, answers, usage, and any judge errors.
