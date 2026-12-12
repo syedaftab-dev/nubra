@@ -1,0 +1,238 @@
+{
+  "wall_s": 182.76499999999942,
+  "latency_p50_s": 60.18699999999808,
+  "latency_p95_s": 60.25,
+  "status_counts": {
+    "429": 24,
+    "200": 1
+  },
+  "ledger_before": {
+    "budget_usd": 5.0,
+    "confirmed_usd": 0.0,
+    "reserved_usd": 0.0,
+    "uncertain_usd": 0.0,
+    "remaining_usd": 5.0,
+    "known_input_tokens": 77342,
+    "known_output_tokens": 8143
+  },
+  "ledger_after": {
+    "budget_usd": 5.0,
+    "confirmed_usd": 0.0,
+    "reserved_usd": 0.0,
+    "uncertain_usd": 0.0,
+    "remaining_usd": 5.0,
+    "known_input_tokens": 94905,
+    "known_output_tokens": 9775
+  },
+  "requests": [
+    {
+      "status": 429,
+      "wall_s": 60.20300000000134,
+      "request_id": "8bb2661c0cd749d294ac821cdea4f5ef",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.10899999999674,
+      "request_id": "710de6c252b946499ce2f5dec74f96af",
+      "mode": "live",
+      "retry_after_s": "1",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.17199999999866,
+      "request_id": "19bd2cbfc88745b885b770cf56aa79e6",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.17199999999866,
+      "request_id": "83223c2ace09462eb1552c6e65075a41",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.17199999999866,
+      "request_id": "3878bcb47322470299b83e1fe3fda887",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.20300000000134,
+      "request_id": "f288e3d344054d85b1afe66815348da4",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.17199999999866,
+      "request_id": "2c889319ce7f4aebba297616a6d6b89e",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.23399999999674,
+      "request_id": "ae59e5186c1e4fa2b580a031c9301c04",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.25,
+      "request_id": "f5dab7b719c1440f8d4ed910d027b8f6",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.18699999999808,
+      "request_id": "11fd5cb740b9487795a22235f365019a",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.17199999999866,
+      "request_id": "c260385063674644adbf72f2819f35dd",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.25,
+      "request_id": "cae74cefc56d4302941028aad63b32e7",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.25,
+      "request_id": "913ea05cc8ad4857815dbbb159f0bd03",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.23399999999674,
+      "request_id": "bd598d5513c04a44b71027791701f410",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.18699999999808,
+      "request_id": "36e1f13963c04b02876b859acb347171",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.125,
+      "request_id": "fc9dd5fcd8c14ed2b8cdea8ed52edb6b",
+      "mode": "live",
+      "retry_after_s": "1",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.1559999999954,
+      "request_id": "d4e112c12aea479fbd1e16a1ff249caa",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.17199999999866,
+      "request_id": "5c16cecd5145405692fc69075c12b280",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 0.31199999999807915,
+      "request_id": "8ec81df0325e49ce8643ed5e4efd39ed",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.23399999999674,
+      "request_id": "1a2f33744b6c4b47a22364d16e85de38",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 200,
+      "wall_s": 182.75,
+      "request_id": "598b833393974f18b25ca5de5e825f03",
+      "mode": "live"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.1559999999954,
+      "request_id": "014d9317ee054ad581ee3e9210ba99e0",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.21800000000076,
+      "request_id": "484aa36d8d104b2987a65c5bbbdb8f33",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.23399999999674,
+      "request_id": "5ca0cc98a2c7418f9850adf9ea26e399",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    },
+    {
+      "status": 429,
+      "wall_s": 60.21800000000076,
+      "request_id": "4517e5c6a8474cb2a8746a227495ac9e",
+      "mode": "live",
+      "retry_after_s": "60",
+      "error": "rate_limited"
+    }
+  ],
+  "attempts": {
+    "model_attempts": 4,
+    "attempt_outcomes": {
+      "success": 4
+    },
+    "retried_failed_attempts": 0,
+    "stages_with_model_switch": 0,
+    "reported_input_tokens": 17563,
+    "reported_output_tokens": 1632
+  },
+  "known_token_totals_agree": true
+}

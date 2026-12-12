@@ -101,7 +101,7 @@ To verify a live credential, use the explicit one-model probe only after confirm
 | --- | --- |
 | `503 planning_disabled` | `PLAN_MODE` is still `disabled`. Set it to `mock` or an approved `live` mode, then recreate the API. |
 | Authentication error / model unavailable | Confirm the environment variable named by `api_key_env` exists in `.env`, is valid for that provider, and the `MODEL_REGISTRY_PATH` / pipeline stage IDs match. Never paste the key into a report. |
-| `429 rate_limited` | Check the provider's current account quota and the registry's local RPM/TPM limits. Wait for the rolling window or set conservative limits that match the account. |
+| `429 rate_limited` | Wait for `Retry-After` when present. `MAX_RATE_QUEUE_WAIT_S` defaults to 60 seconds per admission. If the predicted wait exceeds the remaining allowance, the API returns 429 before dispatch. Check your provider quota and registry limits. |
 | `402 budget_exceeded` | Check `GET /v1/usage`, `MAX_COST_PER_REQUEST_USD`, `TOTAL_BUDGET_USD`, and configured token prices. Do not reset the Redis ledger to bypass a spend limit. |
 | `503` readiness/dependency error | Run `docker compose ps` and `docker compose logs --tail=100 api redis qdrant ingest`. Check that Redis and Qdrant are running, ingestion completed, and the required index and local model cache exist. |
 
@@ -236,7 +236,7 @@ For deterministic optimizer plumbing tests, use `--mock` with a fresh run ID and
 
 Each worker owns request-local state. Redis Lua scripts and Redis server time coordinate the global spend ledger and strict rolling-window RPM/TPM. The service tracks confirmed, reserved, and uncertain expenditure; expired reservations become uncertain rather than refunded. Redis failures fail closed. A request budget remains in process, and every retry, fallback, verifier, repair, and judge attempt passes through the gateway. Advanced daily quotas, provider reset policies, and shared cooldown machinery are deferred.
 
-The Gemini registry uses `quota_scope: model`. Aliases that use the same upstream model and credential share a Redis window. Gemini 3.8 uses the configured America/Los_Angeles daily reset. A daily quota with no time zone uses a rolling 24-hour window. The controlled evaluation can use `--second-gemini-project` to route only Gemini 3.8 planner and repair attempts through `GEMINI_API_KEY_2`. Set that key only for a separate, authorized project. The fixed Groq judge records the credential label for each judged case and observes the shared provider allowance.
+The Gemini registry uses `quota_scope: model`. Aliases that use the same upstream model and credential share a Redis window. Gemini 3.8 uses the configured America/Los_Angeles daily reset. A daily quota with no time zone uses a rolling 24-hour window. The controlled evaluation can use `--second-gemini-project` to route only Gemini 3.8 planner and repair attempts through `GEMINI_API_KEY_2`. Set that key only for a separate, authorized project. The fixed Groq judge tracks the two authorized accounts independently and records the key label for each judged case.
 
 ## Tests and recorded results
 

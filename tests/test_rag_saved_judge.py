@@ -61,7 +61,7 @@ async def test_fixed_judge_rotates_credentials_with_independent_counters(tmp_pat
         .models[model]
         .credential
     )
-    redis = SimpleNamespace(eval=AsyncMock(return_value=1))
+    redis = SimpleNamespace(eval=AsyncMock(side_effect=[1, 1, 0, 1, 1]))
     async with ModelGateway(
         registry, InMemoryBudgetStore(Decimal(5)), InMemoryRateLimiter()
     ) as gateway:
@@ -84,6 +84,9 @@ async def test_fixed_judge_rotates_credentials_with_independent_counters(tmp_pat
         await harness.dispatch(request, 20)
         await harness.dispatch(request, 20)
         assert seen == [first, second]
+        calls = redis.eval.await_args_list
+        assert calls[0].args[2:5] == rag_saved_judge.daily_keys("key1")
+        assert calls[3].args[2:5] == rag_saved_judge.daily_keys("key2")
         assert harness.run_tokens == {"key1": 100, "key2": 20}
         assert gateway.registry is registry
 

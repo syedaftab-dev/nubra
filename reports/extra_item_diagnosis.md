@@ -6,8 +6,8 @@ Saved scored v1 cases only.
 |---|---|---:|---:|---:|---:|---:|
 | flashlite | not_allowed | 11 | 11 | 0 | 0 | 0 |
 | flashlite | open_questions | 14 | 14 | 1 | 0 | 0 |
-| gemini38 | not_allowed | 8 | 14 | 0 | 0 | 0 |
-| gemini38 | open_questions | 8 | 14 | 0 | 0 | 0 |
+| gemini38 | not_allowed | 14 | 21 | 0 | 0 | 0 |
+| gemini38 | open_questions | 16 | 23 | 0 | 0 | 0 |
 
 Draft open questions are captured in planner/verification.py:88. Missing-coverage placeholders are built at planner/verification.py:105 and suppressed for covered elements at planner/completion.py:307. Prohibitions come from verified draft or repair items at planner/completion.py:341.
 
@@ -44,6 +44,12 @@ Draft open questions are captured in planner/verification.py:88. Missing-coverag
 - gemini38 S06 not_allowed: draft, draft, draft
 - gemini38 S07 not_allowed: draft
 - gemini38 S08 not_allowed: draft, draft
+- gemini38 S14 not_allowed: draft
+- gemini38 S16 not_allowed: draft, draft
+- gemini38 S17 not_allowed: draft
+- gemini38 S18 not_allowed: draft
+- gemini38 S19 not_allowed: draft
+- gemini38 S20 not_allowed: draft
 - gemini38 S01 open_questions: draft, draft
 - gemini38 S02 open_questions: draft, draft
 - gemini38 S03 open_questions: draft, draft
@@ -52,3 +58,11 @@ Draft open questions are captured in planner/verification.py:88. Missing-coverag
 - gemini38 S06 open_questions: draft, draft
 - gemini38 S07 open_questions: draft, draft
 - gemini38 S08 open_questions: draft, draft
+- gemini38 S09 open_questions: draft, draft
+- gemini38 S10 open_questions: draft
+- gemini38 S11 open_questions: draft
+- gemini38 S12 open_questions: draft
+- gemini38 S13 open_questions: draft
+- gemini38 S18 open_questions: draft
+- gemini38 S19 open_questions: draft
+- gemini38 S20 open_questions: draft

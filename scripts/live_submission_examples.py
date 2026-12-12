@@ -37,6 +37,8 @@ async def request(client, scenario):
             "request_id": response.headers.get("X-Request-ID"),
             "mode": response.headers.get("X-Nubra-Mode"),
         }
+        if retry_after := response.headers.get("Retry-After"):
+            row["retry_after_s"] = retry_after
         if response.is_success and row["mode"] == "live":
             row["answer"] = PlanResponse.model_validate(response.json()).model_dump(mode="json")
         else:

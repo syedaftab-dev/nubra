@@ -40,6 +40,9 @@ class Settings(BaseModel):
     request_deadline_s: float = Field(
         120, gt=0, allow_inf_nan=False, validation_alias="REQUEST_DEADLINE_S"
     )
+    max_rate_queue_wait_s: float = Field(
+        60, ge=0, allow_inf_nan=False, validation_alias="MAX_RATE_QUEUE_WAIT_S"
+    )
     max_inflight: PositiveInt = Field(64, validation_alias="MAX_INFLIGHT")
     workers: PositiveInt = Field(2, validation_alias="WORKERS")
     plan_mode: Literal["disabled", "mock", "live"] = Field("disabled", validation_alias="PLAN_MODE")

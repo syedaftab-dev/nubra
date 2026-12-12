@@ -264,14 +264,14 @@ def main():
             f"{key} {case_counts[key]} scored cases, {key_tokens[key]:,} used or conservatively reserved tokens"
             for key in ("key1", "key2")
         )
-        + ". A case can use both keys. Totals include agreement and synthetic probes.",
+        + ". Each account has its own 150,000-token rolling quota ledger. A case can use both keys. Totals include agreement and synthetic probes.",
     ]
     probe_path = ROOT / "key2-header-probe.json"
     if probe_path.exists():
         probe = load(probe_path)
         headers = probe.get("headers", {})
         lines.append(
-            f"Key2 quota probe returned HTTP {probe.get('status')} with {headers.get('x-ratelimit-remaining-requests', 'unknown')} daily requests and {headers.get('x-ratelimit-remaining-tokens', 'unknown')} minute tokens remaining. Daily-token independence was unconfirmed; the shared guard remains active."
+            f"Key2 quota probe returned HTTP {probe.get('status')} with {headers.get('x-ratelimit-remaining-requests', 'unknown')} daily requests and {headers.get('x-ratelimit-remaining-tokens', 'unknown')} minute tokens remaining. Account separation was confirmed by the operator."
         )
     agreement = ROOT / "agreement.json"
     agreed = (

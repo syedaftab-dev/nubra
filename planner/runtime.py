@@ -102,6 +102,7 @@ def build_live_runtime(
         limiter,
         pipeline=pipeline,
         configured_live_models=frozenset(registry.models),
+        max_rate_queue_wait_s=settings.max_rate_queue_wait_s,
         **gateway_options,
     )
     retriever = Retriever(qdrant, LocalEmbeddings(settings.embedding_cache))

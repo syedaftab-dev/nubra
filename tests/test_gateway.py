@@ -197,6 +197,29 @@ def gateway(handler, *entries, **kwargs):
     )
 
 
+@pytest.mark.asyncio
+async def test_queue_wait_above_configured_limit_rejects_before_dispatch_and_reservation():
+    class BusyLimiter(InMemoryRateLimiter):
+        async def acquire(self, group, limits, tokens):
+            raise GatewayError("rate_limited", retry_after=48)
+
+    def unexpected(_request):
+        pytest.fail("A quota-rejected request reached the provider")
+
+    budgets = InMemoryBudgetStore(Decimal(1))
+    attempt = request()
+    async with gateway(
+        unexpected, budgets=budgets, limiter=BusyLimiter(), max_rate_queue_wait_s=10
+    ) as client:
+        with pytest.raises(GatewayError) as rejected:
+            await client.generate(attempt)
+    assert rejected.value.code == "rate_limited" and rejected.value.retry_after == 48
+    assert rejected.value.provider_hint == "queue_wait_limit"
+    assert not attempt.context.attempts
+    assert (await budgets.snapshot()).used == 0
+    assert (await budgets.snapshot(attempt.context.budget)).used == 0
+
+
 @pytest.mark.parametrize(
     "fields",
     [

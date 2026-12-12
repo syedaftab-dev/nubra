@@ -179,6 +179,18 @@ def test_planning_waits_for_atomic_index_publication(clients: tuple[AsyncMock, A
 
 
 @pytest.mark.asyncio
+async def test_rate_limit_handler_preserves_retry_after_header():
+    from planner.gateway.contracts import GatewayError
+
+    app = create_app(Settings.from_env({}))
+    response = await app.exception_handlers[GatewayError](
+        None, GatewayError("rate_limited", retry_after=23.1)
+    )
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "24"
+
+
+@pytest.mark.asyncio
 async def test_stalled_redis_probe_is_bounded(
     clients: tuple[AsyncMock, AsyncMock], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -35,8 +35,7 @@ TOKENIZER_PATH = Path("data/processed/models/gpt-oss-120b-tokenizer.json")
 TOKENIZER_SHA256 = "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3"
 PACKET_LIMIT = 6500
 FIRST_PACKET_LIMIT = 6100
-DAY_LIMIT = 198000
-KEY_LIMIT = 149999
+KEY_LIMIT = 150000
 LABELS = ["supported", "partial", "unsupported"]
 _DAILY_RESERVATION = """
 local now=tonumber(redis.call('TIME')[1])
@@ -77,43 +76,60 @@ for _,key in ipairs(KEYS) do redis.call('EXPIRE',key,172800) end
 return added
 """
 
-DAILY_KEYS = ("nubra:rag:judge:rolling", "nubra:rag:judge:reservations", "nubra:rag:judge:total")
+
+def daily_keys(label):
+    return tuple(
+        f"nubra:rag:judge:{{{label}}}:{field}" for field in ("rolling", "reservations", "total")
+    )
 
 
 async def seed_recent_local_usage(redis):
-    probe = ROOT / "key2-probe.json"
-    if probe.exists() and (stamp := int(probe.stat().st_mtime)) > time() - 86400:
+    marker = "nubra:rag:judge:independent-counters-initialized"
+    if await redis.exists(marker):
+        return
+    for probe in ROOT.glob("key2-*probe.json"):
+        stamp = int(probe.stat().st_mtime)
         record = json.loads(probe.read_text(encoding="utf-8"))
-        if record.get("passed"):
+        if stamp > time() - 86400 and record.get("passed"):
             tokens = record["input_tokens"] + record["output_tokens"]
-            await redis.eval(_DAILY_SEED, 3, *DAILY_KEYS, "key2-probe", stamp, tokens)
+            await redis.eval(_DAILY_SEED, 3, *daily_keys("key2"), probe.name, stamp, tokens)
     roots = (
         Path("data/processed/full-context/run-flash-lite-obligations"),
         ROOT.parent / "flashlite-schema",
     )
     paths = [path for root in roots for path in root.glob("S*-result.json")]
+    for folder in ROOT.iterdir():
+        pending = {path.name.split("-")[0]: path for path in folder.glob("S*-judge-pending.json")}
+        pending.update({path.name.split("-")[0]: path for path in folder.glob("S*-judged.json")})
+        paths.extend(pending.values())
+        paths.extend(folder.glob("S*-agreement.json"))
     for path in paths:
         stamp = int(path.stat().st_mtime)
         if stamp <= time() - 86400:
             continue
         row = json.loads(path.read_text(encoding="utf-8"))
-        attempts = [attempt for attempt in row.get("attempts", []) if attempt["stage"] == "judge"]
-        known_or_reserved = sum(
-            (
-                attempt["input_tokens"]
-                if attempt["input_tokens"] is not None
-                else attempt["reserved_input_tokens"]
-            )
-            + (
-                attempt["output_tokens"]
-                if attempt["output_tokens"] is not None
-                else attempt["reserved_output_tokens"]
-            )
-            for attempt in attempts
+        attempts = row.get(
+            "judge_attempts", [a for a in row.get("attempts", []) if a["stage"] == "judge"]
         )
-        if known_or_reserved:
-            identity = sha256(path.as_posix().encode()).hexdigest()
-            await redis.eval(_DAILY_SEED, 3, *DAILY_KEYS, identity, stamp, known_or_reserved)
+        for index, attempt in enumerate(attempts):
+            if attempt["outcome"] == "rejected":
+                continue
+            tokens = sum(
+                attempt[f"{field}_tokens"]
+                if attempt[f"{field}_tokens"] is not None
+                else attempt[f"reserved_{field}_tokens"]
+                for field in ("input", "output")
+            )
+            identity = sha256(f"{path.as_posix()}:{index}".encode()).hexdigest()
+            await redis.eval(
+                _DAILY_SEED,
+                3,
+                *daily_keys(attempt.get("judge_key", "key1")),
+                identity,
+                stamp,
+                tokens,
+            )
+    await redis.set(marker, "1")
 
 
 class DailyLimited(Exception):
@@ -315,6 +331,8 @@ class SavedJudge:
         self.forced_key = None
         self.key_limit = KEY_LIMIT
         self.key_labels = {}
+        self.active_label = None
+        self.headers_by_key = {}
         gateway._client.event_hooks["response"].append(self.observe_headers)
 
     async def observe_headers(self, response):
@@ -363,41 +381,38 @@ class SavedJudge:
                 return packet
         raise JudgePacketTooLarge
 
-    async def local_quota_reset(self, next_packet_tokens):
+    async def local_quota_reset(self, label, next_packet_tokens):
         now = int(time())
-        ranked = await self.redis.zrange(DAILY_KEYS[0], 0, -1, withscores=True)
+        keys = daily_keys(label)
+        ranked = await self.redis.zrange(keys[0], 0, -1, withscores=True)
         if not ranked:
             return None
-        estimates = await self.redis.hmget(DAILY_KEYS[1], [entry[0] for entry in ranked])
+        estimates = await self.redis.hmget(keys[1], [entry[0] for entry in ranked])
         total = sum(int(value or 0) for value in estimates)
         for (_, stamp), estimate in zip(ranked, estimates, strict=True):
             total -= int(estimate or 0)
-            if total + next_packet_tokens <= DAY_LIMIT:
+            if total + next_packet_tokens <= self.key_limit:
                 return max(1, stamp + 86401 - now)
         return None
 
     async def dispatch(self, request, estimate):
-        if self.tokens_remaining is not None and self.tokens_remaining < estimate:
-            delay = max(0.0, self.reset_at - monotonic())
-            if delay >= time_left() or delay >= request.deadline - monotonic():
-                raise GatewayError("deadline_exceeded")
-            if delay:
-                await asyncio.sleep(delay)
         if time_left() <= 0:
             raise GatewayError("deadline_exceeded")
         labels = (self.forced_key,) if self.forced_key else tuple(self.credentials) or ("key1",)
-        key = next(
-            (label for label in labels if self.run_tokens[label] + estimate <= self.key_limit), None
-        )
-        if key is None:
-            self.resume_in = None
-            raise DailyLimited("per-credential evaluation token ceiling")
         reservation = uuid4().hex
-        if not await self.redis.eval(
-            _DAILY_RESERVATION, 3, *DAILY_KEYS, reservation, estimate, DAY_LIMIT
-        ):
-            self.resume_in = await self.local_quota_reset(estimate)
-            raise DailyLimited("local rolling 24h token ceiling")
+        for key in labels:
+            keys = daily_keys(key)
+            if await self.redis.eval(
+                _DAILY_RESERVATION, 3, *keys, reservation, estimate, self.key_limit
+            ):
+                break
+        else:
+            delays = [await self.local_quota_reset(label, estimate) for label in labels]
+            self.resume_in = min((delay for delay in delays if delay is not None), default=None)
+            raise DailyLimited("per-credential rolling 24h token ceiling")
+        if self.active_label != key:
+            self.active_label = key
+            self.tokens_remaining, self.reset_at = self.headers_by_key.get(key, (None, 0.0))
         self.run_tokens[key] += estimate
         initial = len(request.context.attempts)
         if self.credentials:
@@ -407,22 +422,35 @@ class SavedJudge:
                 registry,
                 models=MappingProxyType(
                     dict(registry.models)
-                    | {request.model_id: replace(model, credential=self.credentials[key])}
+                    | {
+                        request.model_id: replace(
+                            model,
+                            credential=self.credentials[key],
+                            quota_group=f"{model.quota_group}:{key}",
+                        )
+                    }
                 ),
             )
         self.daily_rejected = False
         try:
+            if self.tokens_remaining is not None and self.tokens_remaining < estimate:
+                delay = max(0.0, self.reset_at - monotonic())
+                if delay >= min(time_left(), request.deadline - monotonic()):
+                    raise GatewayError("deadline_exceeded")
+                if delay:
+                    await asyncio.sleep(delay)
             response = await self.gateway.generate(request, optimization=True, fallback=())
         except GatewayError as exc:
-            if exc.definitive_rejection:
+            if exc.definitive_rejection or len(request.context.attempts) == initial:
                 self.run_tokens[key] -= estimate
-                await self.redis.eval(_DAILY_RECONCILE, 3, *DAILY_KEYS, reservation, 0)
+                await self.redis.eval(_DAILY_RECONCILE, 3, *keys, reservation, 0)
             if exc.provider_status == 429 and (
                 self.daily_rejected or self.tokens_remaining is None
             ):
                 raise DailyLimited("provider daily or unclassified quota response") from None
             raise
         finally:
+            self.headers_by_key[key] = self.tokens_remaining, self.reset_at
             if self.credentials:
                 self.gateway.registry = registry
             for attempt in request.context.attempts[initial:]:
@@ -432,7 +460,7 @@ class SavedJudge:
             await self.redis.eval(
                 _DAILY_RECONCILE,
                 3,
-                *DAILY_KEYS,
+                *keys,
                 reservation,
                 response.input_tokens + response.output_tokens,
             )
@@ -739,9 +767,6 @@ async def main(
     *, provider_json_mode=False, agreement=False, probe=False, folders=(), key_label=None
 ):
     if time_left() <= 0:
-        return
-    if (agreement or folders == ["flashlite-v2"]) and (ROOT / "project2-priority").exists():
-        print("Deferred until the prioritized Gemini 3.8 judging finishes.", flush=True)
         return
     settings = Settings.from_env().model_copy(update={"live_billing_approved": False})
     models = load_model_registry(Path("config/models-rag-free.yaml"))

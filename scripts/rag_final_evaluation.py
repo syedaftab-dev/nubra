@@ -423,8 +423,6 @@ async def main(
                         entry.model_copy(update={"api_key_env": project["secondary_key_env"]})
                         if entry.model == project["planner_model"]
                         and entry.api_key_env == project["primary_key_env"]
-                        else entry.model_copy(update={"quota_scope": "account"})
-                        if entry.id == "gemini-rag-lite"
                         else entry
                         for entry in models.models
                     ]

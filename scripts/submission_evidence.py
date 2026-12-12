@@ -28,8 +28,7 @@ def render_pdf(sections, path):
         pdf.save(path)
 
 
-def audit_attempts(audit):
-    path = Path("data/processed/rag-final/clean_api.log")
+def audit_attempts(audit, path=Path("data/processed/rag-final/clean_api.log")):
     ids = {row.get("request_id") for row in audit["requests"] if row.get("request_id")}
     attempts = []
     for line in path.read_text(encoding="utf-8-sig").splitlines() if path.exists() else ():
@@ -131,6 +130,19 @@ def main():
         (reports / "live_load.json").write_text(
             json.dumps(audit, indent=2) + "\n", encoding="utf-8"
         )
+    retest_root = Path("data/processed/rag-final/load-retest")
+    retest = read(retest_root / "live_load.json")
+    if retest:
+        retest["attempts"] = audit_attempts(retest, retest_root / "api.log")
+        retest["known_token_totals_agree"] = all(
+            retest["ledger_after"][f"known_{side}_tokens"]
+            - retest["ledger_before"][f"known_{side}_tokens"]
+            == retest["attempts"][f"reported_{side}_tokens"]
+            for side in ("input", "output")
+        )
+        (reports / "live_load_retest.json").write_text(
+            json.dumps(retest, indent=2) + "\n", encoding="utf-8"
+        )
     startup = read(Path("data/processed/rag-final/startup.json"))
     v2s10 = read(ROOT / "flashlite-v2" / "S10-judged.json")
     v2s11 = read(ROOT / "flashlite-v2" / "S11-judged.json")
@@ -174,6 +186,20 @@ def main():
             " All 25 reached the 600-second deadline while sharing the configured one-request-per-minute Flash-Lite allowance. "
             "Even three model calls each require at least 75 admissions. The measured live configuration failed the 25-way completion requirement."
         )
+    if retest:
+        statuses = retest["status_counts"]
+        retry_headers = sum(
+            "retry_after_s" in row for row in retest["requests"] if row["status"] == 429
+        )
+        concurrency += (
+            f" After the 60-second per-attempt queue cap, the same live route returned {statuses.get('200', 0)}/25 successful, "
+            f"{statuses.get('429', 0)} HTTP 429 and {statuses.get('504', 0)} HTTP 504. "
+            f"P50/p95 {retest['latency_p50_s']:.2f}/{retest['latency_p95_s']:.2f}s. "
+            f"Retry-After present on {retry_headers}/{statuses.get('429', 0)} HTTP 429 responses. "
+            f"Gateway retries: {retest['attempts']['retried_failed_attempts']}. "
+            f"Known tokens reconcile: {retest['known_token_totals_agree']}. "
+            f"Reserved balance afterward: USD {retest['ledger_after']['reserved_usd']:.2f}."
+        )
     questions = s17.get("answer", {}).get("open_questions", [])
     outcome = (
         "Rerun open question: " + questions[0]["question"] + " " + questions[0]["why_unclear"]
@@ -181,7 +207,9 @@ def main():
         else f"Rerun status: {s17.get('error', 'saved without an open question' if s17 else 'pending')}."
     )
     if questions and s17["answer"].get("plan"):
-        outcome += " The rerun also retained a separate step advising the client to contact the broker."
+        outcome += (
+            " The rerun also retained a separate step advising the client to contact the broker."
+        )
     analysis = (
         "S17 asked about documents, approval timing and the evidence threshold for a second static-IP change. "
         "v1 Flash-Lite presented the request mechanism as a plan step using doc_11 p41. The passage permits contacting "
@@ -287,7 +315,8 @@ def main():
         ),
         (
             "Pipeline rationale, real wrong answer and live load audit",
-            real_concurrency.get("200") == 25 and bool(judged_s17.get("status") == "judged"),
+            retest.get("status_counts", real_concurrency).get("200") == 25
+            and judged_s17.get("status") == "judged",
             concurrency,
             "writeup_inputs.md",
         ),

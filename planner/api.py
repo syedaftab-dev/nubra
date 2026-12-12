@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from http import HTTPStatus
+from math import ceil
 from os import getpid
 from time import monotonic, perf_counter
 from uuid import uuid4
@@ -170,7 +171,12 @@ def create_app(
 
     @app.exception_handler(GatewayError)
     async def handle_gateway_error(_request: Request, exc: GatewayError) -> JSONResponse:
-        return JSONResponse(exc.as_api_error(), status_code=exc.status_code)
+        headers = (
+            {"Retry-After": str(max(1, ceil(exc.retry_after)))}
+            if exc.code == "rate_limited" and exc.retry_after is not None
+            else None
+        )
+        return JSONResponse(exc.as_api_error(), status_code=exc.status_code, headers=headers)
 
     @app.exception_handler(ResponseHandlingException)
     @app.exception_handler(UnexpectedResponse)

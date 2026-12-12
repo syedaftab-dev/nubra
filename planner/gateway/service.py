@@ -165,6 +165,7 @@ class ModelGateway:
         retries_per_model: int = 1,
         attempt_timeout_s: float = 20.0,
         connect_timeout_s: float = 5.0,
+        max_rate_queue_wait_s: float = 60.0,
         clock: Callable[[], float] = monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Callable[[float, float], float] = uniform,
@@ -173,6 +174,7 @@ class ModelGateway:
             not 0 <= retries_per_model <= 3
             or not 0 < attempt_timeout_s <= 1200
             or not 0 < connect_timeout_s <= 60
+            or not 0 <= max_rate_queue_wait_s < float("inf")
         ):
             raise ValueError("invalid attempt bounds")
         if transport is not None and not isinstance(transport, httpx.MockTransport):
@@ -189,6 +191,7 @@ class ModelGateway:
         self._retries = 0 if self._live and not configured_live_models else retries_per_model
         self._timeout = attempt_timeout_s
         self._connect_timeout = connect_timeout_s
+        self._max_rate_queue_wait_s = max_rate_queue_wait_s
         self._clock = clock
         self._sleep = sleep
         self._jitter = jitter
@@ -590,6 +593,7 @@ class ModelGateway:
         schema: type[T] | None,
     ) -> tuple[LLMResponse, T | None]:
         self._remaining(request.deadline)
+        queue_deadline = self._clock() + self._max_rate_queue_wait_s
         while True:
             self._remaining(request.deadline)
             try:
@@ -603,7 +607,14 @@ class ModelGateway:
                 if error.code != "rate_limited" or error.retry_after is None:
                     raise
                 delay = error.retry_after
-                jitter = min(0.1, max(0.0, self._remaining(request.deadline) - delay) / 2)
+                queue_left = queue_deadline - self._clock()
+                if delay > queue_left:
+                    raise GatewayError(
+                        "rate_limited", retry_after=delay, provider_hint="queue_wait_limit"
+                    ) from None
+                jitter = min(
+                    0.1, max(0.0, min(queue_left, self._remaining(request.deadline)) - delay) / 2
+                )
                 if not await self._wait(delay + self._jitter(0, jitter), request.deadline):
                     raise GatewayError("deadline_exceeded") from None
             except Exception:
