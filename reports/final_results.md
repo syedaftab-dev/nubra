@@ -1,11 +1,18 @@
 # Nubra final measured results
 
-## Follow-up preflight
+## Approved retrieval follow-up (both PARTIAL)
 
-Gemini 3.8 retrieval now uses 32,768 output tokens, medium reasoning and a 360 s attempt timeout. The previous S05 packet would reserve about 67,651 tokens and USD 0.149042 at list price, within the configured limits. The serving registry uses the free route price of zero.
-Flash-Lite RAG and Gemini 3.8 medium RAG have distinct checkpoint directories and are awaiting scenario-processing approval. No new case was attempted. Prior results below remain the only measured cases.
-Both Vaaya free GPT-OSS routes passed a synthetic JSON check. NVIDIA's authenticated catalog returned HTTP 200 with no DeepSeek V4 family entry. See [provider preflight](rag-provider-preflight.md).
-No new optimizer or context-size run was launched because there is still no complete scored retrieval configuration.
+| Planner | Scored | S05 outcome | Input / visible output tokens | Wall time | Groq judge tokens |
+|---|---:|---|---:|---:|---:|
+| Gemini 3.5 Flash-Lite | 0/22 | First request failed planner schema validation. One structured-output fix produced a verified answer, but the judge labelled the key-point IDs instead of the raw/final claim IDs. The scoring validator rejected the result. | 11,634 / 1,261 | 123.422s | 1,656 |
+| Gemini 3.8 Flash, medium | 0/22 | Planner and verifier succeeded. Local judge admission blocked the packet above 8,000 TPM before sending it to Groq. This was not a provider quota error. | 11,015 / 1,278 | 131.495s | 0 |
+
+S05 metrics for both configurations are unscored, including KP, GC, ST, Q, and hallucination. S19 and S01?S04/S06?S22 were not run. No per-key-point outcome can be assigned without a valid judgment. The first Flash-Lite attempt recorded 7,887 input and 648 visible output tokens in 63.833s.
+Gemini 3.8 used 32,768 output tokens as its cap and reserved 65,032 tokens on the actual planner call. S05 completed planning within that reservation. This follow-up used **one** Gemini 3.8 request, bringing known workspace requests that day to **four** including the earlier synthetic check and two earlier RAG calls. External account usage is unverified.
+Groq received gold only on Flash-Lite's authorized judge call. Both Vaaya free GPT-OSS probes passed and both routes were approved for scenario processing. They have no complete evaluation and remain unevaluated for optimization. NVIDIA's catalog listed no DeepSeek V4. See [provider preflight](rag-provider-preflight.md).
+Stage F and the live optimizer did not run. There is no complete scored RAG configuration, no measured selection, and no written selected configuration. The [optimizer CSV](optimize.csv) retains the mock rows and records these checkpoint outcomes.
+
+## Earlier retrieval attempts (PARTIAL)
 
 **Retrieval baseline PARTIAL (0/22 scored).** The evaluation stopped at S05 before judging after the one recovery attempt. No RAG KP, GC, ST, Q, hallucination, or p50/p95 is available. S19 and all other retrieval cases were not reached.
 
@@ -26,7 +33,7 @@ Known-token list-price lower bound across the two failed attempts: USD 0.008713.
 | Vaaya GPT-OSS 120B | not evaluated | not evaluated |
 | Groq GPT-OSS 120B | not evaluated | not evaluated |
 
-The requested live search has no eligible successful checkpoint configuration. The optimizer command was not dispatched, no search spend was incurred, and no qualifying combination or best measured RAG Q exists. The eight requested combinations and blockers are recorded in [optimize.csv](optimize.csv). No selected configuration was written.
+The requested live search has no complete scored configuration. The optimizer command was not dispatched, no search spend was incurred, and no qualifying combination or best measured RAG Q exists. The candidate combinations and blockers are recorded in [optimize.csv](optimize.csv). No selected configuration was written.
 Stage F was not triggered because there is no scored RAG result or RAG miss distribution. The sparse context remained at 12 chunks.
 
 ## Provider and reproducibility notes

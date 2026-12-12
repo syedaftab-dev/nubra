@@ -11,10 +11,12 @@ import httpx
 
 from planner.config import Settings
 from planner.evaluation import aggregate, answer_items, evaluate_case, load_cases
+from planner.full_context import _gemini_output_schema
 from planner.gateway.contracts import GatewayError
 from planner.gateway.redis_budget import RedisBudgetStore
 from planner.gateway.redis_rate import RedisRateLimiter
 from planner.infrastructure import create_qdrant_client, create_redis_client
+from planner.planning import _gemini_planner_schema
 from planner.runtime import build_live_runtime, require_judge_permission
 from scripts.full_context_demo import save
 
@@ -67,7 +69,9 @@ def missed_points(case, state, judgment, raw, final):
 
 async def main(planner: str, *, resume_after_reset: bool = False):
     flashlite = planner == "flashlite"
-    root = Path("data/processed/rag-final") / ("flashlite" if flashlite else "gemini38-medium")
+    root = Path("data/processed/rag-final") / (
+        "flashlite-schema" if flashlite else "gemini38-medium"
+    )
     checkpoints = ("S05", "S19") if flashlite else ("S05",)
     pipeline_path = Path("config") / (
         "pipeline-rag-flashlite.yaml" if flashlite else "pipeline-rag-free.yaml"
@@ -169,10 +173,24 @@ async def main(planner: str, *, resume_after_reset: bool = False):
                     )
                     await asyncio.sleep(180)
 
-        async def execute_single(request, *args, **kwargs):
-            return await execute(
-                request.model_copy(update={"single_attempt": True}), *args, **kwargs
-            )
+        async def execute_single(request, schema=None, **kwargs):
+            update = {"single_attempt": True}
+            provider_model = gateway.registry.models[request.model_id]
+            if (
+                schema is not None
+                and provider_model.base_url.startswith("https://generativelanguage.googleapis.com/")
+                and request.stage in {"planner", "repair", "verifier"}
+            ):
+                wire_schema = (
+                    _gemini_output_schema(schema)
+                    if request.stage == "verifier"
+                    else _gemini_planner_schema()
+                )
+                update["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {"name": f"rag_{request.stage}", "schema": wire_schema},
+                }
+            return await execute(request.model_copy(update=update), schema, **kwargs)
 
         gateway._client.event_hooks["response"].append(classify)
         gateway._attempt = run_attempt
