@@ -1,6 +1,8 @@
 """Render the saved retrieval run as a short, submission-facing report."""
 
+import csv
 import json
+import math
 import random
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -137,6 +139,17 @@ def main():
         "Gold went only to the fixed Groq GPT-OSS 120B judge. Retrieval collection ran without judging. Models and judgments are reported separately.",
         "",
     ]
+    retries = list((ROOT / "gemini38").glob("S*-connection-original.json"))
+    if retries:
+        recovered = sorted(
+            p.name[:3] for p in retries if plans["gemini38"][p.name[:3]]["schema_valid"]
+        )
+        lines += [
+            f"Single connection-error retry pass recovered {', '.join(recovered) or 'none'}. "
+            "S11?S14 returned HTTP 503 during the authorized attempts. "
+            "The fixed judge uses a cumulative and rolling ceiling below 150,000 tokens.",
+            "",
+        ]
     rejected = list(ROOT.glob("*/S*-judge-native-rejected.json"))
     if rejected:
         lines += [
@@ -173,9 +186,15 @@ def main():
                 cause for r in scored for cause in r.get("missed_key_points", {}).values()
             )
             shown = ", ".join(f"{key} {value}" for key, value in counts.most_common()) or "none"
+            provider = sorted(
+                sum(attempt["latency_ms"] for attempt in plan[row["id"]]["attempts"])
+                for row in scored
+            )
+            provider_p50 = provider[math.ceil(len(provider) * 0.50) - 1] / 1000
+            provider_p95 = provider[math.ceil(len(provider) * 0.95) - 1] / 1000
             lines += [
                 f"  KP {num(m['kp'])}, GC {num(m['gc'])}, ST {num(m['st'])}, Q {num(m['quality'])}. "
-                f"Hallucination {rate(m, 'raw')}→{rate(m, 'final')} ({m['raw_unsupported']}/{m['raw_claims']}→{m['final_unsupported']}/{m['final_claims']}). Serving latency p50 {m['p50_latency_ms'] / 1000:.1f}s / p95 {m['p95_latency_ms'] / 1000:.1f}s.",
+                f"Hallucination {rate(m, 'raw')}→{rate(m, 'final')} ({m['raw_unsupported']}/{m['raw_claims']}→{m['final_unsupported']}/{m['final_claims']}). End-to-end serving p50/p95 {m['p50_latency_ms'] / 1000:.1f}s/{m['p95_latency_ms'] / 1000:.1f}s. Provider calls p50/p95 {provider_p50:.1f}s/{provider_p95:.1f}s, excluding quota waits.",
                 f"  Missed key-point cause estimates: {shown}.",
             ]
     pending = [
@@ -198,7 +217,7 @@ def main():
     reserved = load(summary).get("planner_requests_reserved", 0) if summary.exists() else 0
     dispatched = Counter(
         row.get("quota_day", "unknown")
-        for row in plans["gemini38"].values()
+        for row in [*plans["gemini38"].values(), *map(load, retries)]
         for attempt in row["attempts"]
         if attempt["model_id"] == "gemini-rag-planner"
     )
@@ -235,6 +254,58 @@ def main():
         ]
     else:
         lines += ["Saved-results optimizer did not complete. See [optimizer table](optimize.csv)."]
+
+    def csv_rows(path):
+        if not path.exists():
+            return []
+        with path.open(encoding="utf8", newline="") as handle:
+            return list(csv.DictReader(handle))
+
+    baseline = max(
+        (
+            r
+            for r in csv_rows(Path("reports/optimize.csv"))
+            if r["run_id"].startswith("rag-saved-") and r["case_count"] == "22"
+        ),
+        key=lambda r: float(r["quality"]),
+        default=None,
+    )
+    demo_rows = csv_rows(Path("reports/optimize_demo.csv"))
+    lines += [
+        "",
+        "Demo: bars chosen after seeing results; below the 0.80 target. Other gates remain unchanged.",
+        "",
+        "| Comparison | Model | Q | Hallucination | USD/answer |",
+        "|---|---|---:|---:|---:|",
+    ]
+    for title, row in (
+        ("Before (strongest complete)", baseline),
+        *(
+            (
+                f"After demo {bar}",
+                next(
+                    (
+                        r
+                        for r in demo_rows
+                        if r.get("demo_bar") == str(float(bar)) and r["passed"] == "True"
+                    ),
+                    None,
+                ),
+            )
+            for bar in ("0.45", "0.60")
+        ),
+    ):
+        if row:
+            lines.append(
+                f"| {title} | {row['planner']} | {float(row['quality']):.3f} | {float(row['hallucination']):.1%} | {float(row['cost_per_answer_usd']):.6f} |"
+            )
+        else:
+            lines.append(f"| {title} | No qualifying selection | ? | ? | ? |")
+    lines += [
+        "",
+        "See [the ST diagnosis](st_diagnosis.md) and [demo optimizer trials](optimize_demo.csv).",
+        "",
+    ]
     lines += [
         "Serving cost uses dated list prices and recorded usage, excluding judging. Unreported reasoning may increase this estimate. Unknown attempt usage uses the reserved amount. Actual free-route cost recorded by the gateway was USD 0.",
         "",

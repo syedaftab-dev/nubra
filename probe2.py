@@ -2,7 +2,14 @@
 Usage:  python probe2.py data/processed/index-v1.jsonl.gz eval/scenarios.jsonl
 Needs env GEMINI_API_KEY (optional GEMINI_MODEL). Sends corpus text and scenario
 text to Google. Gold key points are never sent. Writes probe_answers2.json."""
-import gzip, json, os, re, sys, time, urllib.request, urllib.error
+import gzip
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
 
 IDS = ["S01", "S05", "S10", "S15", "S19"]
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")

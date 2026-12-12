@@ -2,17 +2,19 @@
 
 Gold went only to the fixed Groq GPT-OSS 120B judge. Retrieval collection ran without judging. Models and judgments are reported separately.
 
+Single connection-error retry pass recovered S09, S10. S11?S14 returned HTTP 503 during the authorized attempts. The fixed judge uses a cumulative and rolling ceiling below 150,000 tokens.
+
 Groq rejected 4 native strict-schema packets with HTTP 400. The single format recovery used Groq JSON mode with the same exact local ID checks and unchanged rubric. The rejected records are preserved.
 
 - **flashlite COMPLETE**. 22/22 verified answers saved, 22/22 scored. Serving tokens 356,335 input / 23,742 output. Groq judge tokens 54,850 input / 8,284 output. Mean serving list-price estimate USD 0.008824 per saved answer.
-  KP 0.560, GC 0.218, ST 0.530, Q 0.493. Hallucination 20%→10% (7/35→3/31). Serving latency p50 180.3s / p95 244.2s.
+  KP 0.560, GC 0.218, ST 0.530, Q 0.493. Hallucination 20%→10% (7/35→3/31). End-to-end serving p50/p95 180.3s/244.2s. Provider calls p50/p95 7.8s/13.0s, excluding quota waits.
   Missed key-point cause estimates: planner omitted 17, evidence not in context 7, judge mismatch 7.
-- **gemini38 PARTIAL**. 16/22 verified answers saved, 9/22 scored. Serving tokens 278,118 input / 32,385 output. Groq judge tokens 50,768 input / 5,497 output. Mean serving list-price estimate USD 0.017150 per saved answer.
-  KP 0.847, GC 0.569, ST 0.380, Q 0.698. Hallucination 11%→0% (4/38→0/36). Serving latency p50 179.2s / p95 294.3s.
+- **gemini38 PARTIAL**. 18/22 verified answers saved, 9/22 scored. Serving tokens 357,250 input / 39,448 output. Groq judge tokens 50,768 input / 5,497 output. Mean serving list-price estimate USD 0.017761 per saved answer.
+  KP 0.847, GC 0.569, ST 0.380, Q 0.698. Hallucination 11%→0% (4/38→0/36). End-to-end serving p50/p95 179.2s/294.3s. Provider calls p50/p95 63.2s/114.7s, excluding quota waits.
   Missed key-point cause estimates: judge mismatch 4, planner omitted 2, evidence not in context 1.
 - The judge paused at gemini38 S16 under the rolling quota guard. Next local quota release estimate: 12 Dec 22:51 IST.
 
-Gemini 3.8 recorded 18 new attempted dispatches (18 reservations), after four previously reported requests. Case-completion quota windows (Pacific date): 2026-12-11: 9, 2026-12-12: 9. Completed verified IDs: S01, S02, S03, S04, S05, S06, S07, S08, S15, S16, S17, S18, S19, S20, S21, S22.
+Gemini 3.8 recorded 24 new attempted dispatches (24 reservations), after four previously reported requests. Case-completion quota windows (Pacific date): 2026-12-11: 9, 2026-12-12: 15. Completed verified IDs: S01, S02, S03, S04, S05, S06, S07, S08, S09, S10, S15, S16, S17, S18, S19, S20, S21, S22.
 Hallucination is measured before and after verifier/repair processing using the unchanged scorer. Cause labels use saved context anchors and citation issues; they are diagnostic estimates.
 
 | Case | Flash-Lite: KP/GC/ST/Q; hallucination; misses | Gemini 3.8: KP/GC/ST/Q; hallucination; misses |
@@ -25,12 +27,12 @@ Hallucination is measured before and after verifier/repair processing using the 
 | S06 | 0.333/0.000/0.000/0.200; 0%→0%; planner 2 | 1.000/0.667/0.333/0.800; 17%→0% |
 | S07 | 0.333/0.333/0.000/0.267; 0%→0%; judge 1, planner 1 | 0.333/0.333/0.000/0.267; 0%→0%; judge 2 |
 | S08 | 0.500/0.500/0.500/0.500; 0%→0%; judge 1 | 1.000/1.000/0.500/0.900; 0%→0% |
-| S09 | 1.000/0.000/0.667/0.733; 0%→0% | plan_failed (planner: connection_error) |
-| S10 | 0.500/0.500/0.500/0.500; 0%→0%; planner 1 | plan_failed (analyzer: connection_error) |
-| S11 | 0.500/0.500/1.000/0.600; 0%→0%; planner 1 | plan_failed (analyzer: connection_error) |
-| S12 | 1.000/0.000/0.667/0.733; 0%→0% | plan_failed (analyzer: connection_error) |
-| S13 | 0.500/0.500/1.000/0.600; 0%→0%; planner 1 | plan_failed (analyzer: connection_error) |
-| S14 | 0.500/0.500/0.667/0.533; 50%→0%; judge 1 | plan_failed (analyzer: connection_error) |
+| S09 | 1.000/0.000/0.667/0.733; 0%→0% | answer saved; judge pending |
+| S10 | 0.500/0.500/0.500/0.500; 0%→0%; planner 1 | answer saved; judge pending |
+| S11 | 0.500/0.500/1.000/0.600; 0%→0%; planner 1 | plan_failed (repair: provider_error) |
+| S12 | 1.000/0.000/0.667/0.733; 0%→0% | plan_failed (verifier: provider_error) |
+| S13 | 0.500/0.500/1.000/0.600; 0%→0%; planner 1 | plan_failed (analyzer: provider_error) |
+| S14 | 0.500/0.500/0.667/0.533; 50%→0%; judge 1 | plan_failed (analyzer: provider_error) |
 | S15 | 0.500/0.000/0.750/0.450; 100%→100%; judge 1 | 1.000/0.500/1.000/0.900; 50%→0% |
 | S16 | 0.500/0.250/0.667/0.483; 0%→0%; context 1, judge 1 | pending_quota (local rolling 24h token ceiling) |
 | S17 | 0.500/0.000/0.667/0.433; 50%→50%; judge 1 | answer saved; judge pending |
@@ -42,8 +44,19 @@ Hallucination is measured before and after verifier/repair processing using the 
 
 ## Selection
 
-Saved-results optimizer returned **infeasible**. Total notional search expenditure USD 0.67790230, budget USD 5, provider calls during selection 0.
+Saved-results optimizer returned **infeasible**. Total notional search expenditure USD 0.94394970, budget USD 5, provider calls during selection 0.
 Selected combination: none. Complete 22-case results and all quality, schema, and hallucination gates are required. See [optimizer table](optimize.csv).
+
+Demo: bars chosen after seeing results; below the 0.80 target. Other gates remain unchanged.
+
+| Comparison | Model | Q | Hallucination | USD/answer |
+|---|---|---:|---:|---:|
+| Before (strongest complete) | gemini-3.5-flash-lite | 0.493 | 9.7% | 0.008824 |
+| After demo 0.45 | No qualifying selection | ? | ? | ? |
+| After demo 0.60 | No qualifying selection | ? | ? | ? |
+
+See [the ST diagnosis](st_diagnosis.md) and [demo optimizer trials](optimize_demo.csv).
+
 Serving cost uses dated list prices and recorded usage, excluding judging. Unreported reasoning may increase this estimate. Unknown attempt usage uses the reserved amount. Actual free-route cost recorded by the gateway was USD 0.
 
 ## Reference and manual check

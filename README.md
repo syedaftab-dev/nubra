@@ -262,6 +262,8 @@ Run optimizer-lite with the assignment command:
 uv run optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 ```
 
+To compare previously judged retrieval runs offline using notional list prices, add `--saved-rag` to the assignment command. The report is written to `reports/optimize.csv`. The two optional post-hoc demos use `--saved-rag --demo` with `--min-quality 0.45` or `0.60`. They write separate demo files and leave the 0.80 production gate in place.
+
 For deterministic optimizer plumbing tests, use `--mock` with a fresh run ID and output directory. The optimizer writes a trial report for attempted candidates and publishes `config/selected.yaml` only when a fully evaluated configuration meets all gates. Retrieval recall and evidence-coverage diagnostics are not assignment submission gates.
 
 ## Concurrency, rate limits, and budgets
@@ -280,7 +282,7 @@ pip install "./client[test]"
 python -m pytest client/tests
 ```
 
-Redis integration tests need a reachable test Redis through `TEST_REDIS_URL`. The [audit guide](audit/README.md) documents independent synthetic-provider concurrency checks. Archived reports distinguish synthetic measurements from real inference. Recorded multi-worker synthetic audits completed 25/25 and 100/100 requests, and Redis unavailability prevented provider dispatch. Historical optimizer trials were mock-based and infeasible at their configured quality threshold. As of December 11, 2026, the 32,768-token Gemini planner attempt for S01 stopped on provider HTTP 503 before returning a valid draft; no real evaluation cases completed. Do not treat mock results as real regulatory accuracy.
+Redis integration tests need a reachable test Redis through `TEST_REDIS_URL`. The [audit guide](audit/README.md) documents independent synthetic-provider concurrency checks. Archived reports distinguish synthetic measurements from real inference. Recorded multi-worker synthetic audits completed 25/25 and 100/100 requests, and Redis unavailability prevented provider dispatch. Historical mock optimizer trials remain labelled synthetic. See [real retrieval results](reports/final_results.md) for measured quality, costs and partial-run limitations.
 
 ## Technical documentation
 

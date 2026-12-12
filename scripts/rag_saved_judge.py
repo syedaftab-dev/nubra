@@ -32,7 +32,7 @@ TOKENIZER_PATH = Path("data/processed/models/gpt-oss-120b-tokenizer.json")
 TOKENIZER_SHA256 = "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3"
 PACKET_LIMIT = 6500
 FIRST_PACKET_LIMIT = 6100
-DAY_LIMIT = 198000
+DAY_LIMIT = 149999
 LABELS = ["supported", "partial", "unsupported"]
 _DAILY_RESERVATION = """
 local now=tonumber(redis.call('TIME')[1])
@@ -265,6 +265,26 @@ def use_gpt_oss_tokenizer(gateway, path=TOKENIZER_PATH):
     return True
 
 
+def saved_judge_tokens():
+    total = 0
+    for folder in ROOT.iterdir() if ROOT.exists() else ():
+        records = {
+            p.name.replace("-judge-pending.json", ""): p
+            for p in folder.glob("S*-judge-pending.json")
+        }
+        records.update(
+            {p.name.replace("-judged.json", ""): p for p in folder.glob("S*-judged.json")}
+        )
+        for path in records.values():
+            for attempt in json.loads(path.read_text(encoding="utf8")).get("judge_attempts", []):
+                if attempt["outcome"] == "rejected":
+                    continue
+                for field in ("input", "output"):
+                    used = attempt[f"{field}_tokens"]
+                    total += attempt[f"reserved_{field}_tokens"] if used is None else used
+    return total
+
+
 class SavedJudge:
     def __init__(self, gateway, redis, *, provider_json_mode=False):
         self.gateway = gateway
@@ -274,6 +294,7 @@ class SavedJudge:
         self.reset_at = 0.0
         self.daily_rejected = False
         self.resume_in = None
+        self.run_tokens = saved_judge_tokens() if redis is not None else 0
         gateway._client.event_hooks["response"].append(self.observe_headers)
 
     async def observe_headers(self, response):
@@ -344,17 +365,22 @@ class SavedJudge:
                 await asyncio.sleep(delay)
         if time_left() <= 0:
             raise GatewayError("deadline_exceeded")
+        if self.run_tokens + estimate > DAY_LIMIT:
+            self.resume_in = None
+            raise DailyLimited("cumulative 150,000-token ceiling")
         reservation = uuid4().hex
         if not await self.redis.eval(
             _DAILY_RESERVATION, 3, *DAILY_KEYS, reservation, estimate, DAY_LIMIT
         ):
             self.resume_in = await self.local_quota_reset(estimate)
             raise DailyLimited("local rolling 24h token ceiling")
+        self.run_tokens += estimate
         self.daily_rejected = False
         try:
             response = await self.gateway.generate(request, optimization=True, fallback=())
         except GatewayError as exc:
             if exc.definitive_rejection:
+                self.run_tokens -= estimate
                 await self.redis.eval(_DAILY_RECONCILE, 3, *DAILY_KEYS, reservation, 0)
             if exc.provider_status == 429 and (
                 self.daily_rejected or self.tokens_remaining is None
@@ -362,6 +388,7 @@ class SavedJudge:
                 raise DailyLimited("provider daily or unclassified quota response") from None
             raise
         if response.input_tokens is not None and response.output_tokens is not None:
+            self.run_tokens += response.input_tokens + response.output_tokens - estimate
             await self.redis.eval(
                 _DAILY_RECONCILE,
                 3,

@@ -50,6 +50,7 @@ def notional_cost(attempts, prices, *, include_judge):
 def candidate(name, planner, case_ids, prices, config_fingerprint):
     folder = ROOT / name
     plans = [json_file(path) for path in sorted(folder.glob("S*-result.json"))]
+    archived = [json_file(path) for path in sorted(folder.glob("S*-connection-original.json"))]
     judgments = [json_file(path) for path in sorted(folder.glob("S*-judged.json"))]
     pending = [json_file(path) for path in sorted(folder.glob("S*-judge-pending.json"))]
     all_judged = {row["id"]: row for row in judgments}
@@ -72,7 +73,7 @@ def candidate(name, planner, case_ids, prices, config_fingerprint):
     # Judged records include previous pending usage. Only count pending for cases
     # without a final judged row, and serving attempts are already in plan files.
     spend = sum(
-        (notional_cost(row["attempts"], prices, include_judge=True) for row in plans),
+        (notional_cost(row["attempts"], prices, include_judge=True) for row in (*plans, *archived)),
         Decimal(0),
     ) + sum(
         (
@@ -126,21 +127,31 @@ def candidate(name, planner, case_ids, prices, config_fingerprint):
 
 
 def run_saved_optimization(args):
-    if not args.budget_usd.is_finite() or args.budget_usd <= 0 or not 0.8 <= args.min_quality <= 1:
+    demo = getattr(args, "demo", False)
+    label = "demo: bars chosen after seeing results; below the 0.80 target"
+    if demo and args.min_quality not in (0.45, 0.60):
+        raise ValueError("Demo bars are 0.45 and 0.60")
+    if (
+        not args.budget_usd.is_finite()
+        or args.budget_usd <= 0
+        or (not demo and not 0.8 <= args.min_quality <= 1)
+    ):
         raise ValueError("Use a positive budget and a quality gate from 0.80 to 1.00")
     ids = {case.id for case in load_cases(args.eval)}
     tariffs = Path("config/rag-notional-prices.yaml")
     pricing = yaml.safe_load(tariffs.read_text(encoding="utf-8"))
     if pricing.get("notional_pricing") is not True:
         raise ValueError("Expected list prices marked notional")
-    path = args.output / "optimize.csv"
+    tag = f"{round(args.min_quality * 100):03d}"
+    prefix = f"demo-{tag}-" if demo else RUN_PREFIX
+    path = args.output / ("optimize_demo.csv" if demo else "optimize.csv")
     rows = []
     fields = []
     if path.exists():
         with path.open(encoding="utf-8", newline="") as stream:
             reader = csv.DictReader(stream)
             fields = reader.fieldnames or []
-            rows = [row for row in reader if not row["run_id"].startswith(RUN_PREFIX)]
+            rows = [row for row in reader if not row["run_id"].startswith(prefix)]
     total = Decimal(0)
     feasible = []
     trials = []
@@ -164,8 +175,14 @@ def run_saved_optimization(args):
         )
         total += spend
         qualifies = (
-            complete and metrics.get("passed", False) and metrics["quality"] >= args.min_quality
+            complete
+            and metrics["quality"] >= args.min_quality
+            and all(passed for gate, passed in metrics["gates"].items() if gate != "quality")
         )
+        if demo:
+            row["run_id"] = prefix + name
+            row["phase"] = label
+            row["demo_bar"] = args.min_quality
         trials.append(row)
         if qualifies:
             feasible.append((mean_cost, planner, name))
@@ -173,7 +190,7 @@ def run_saved_optimization(args):
     winner = min(feasible) if feasible and funded else None
     eligible_names = {entry[2] for entry in feasible} if funded else set()
     for row in trials:
-        row["passed"] = row["run_id"][len(RUN_PREFIX) :] in eligible_names
+        row["passed"] = row["run_id"][len(prefix) :] in eligible_names
         rows.append(row)
         fields = list(dict.fromkeys([*fields, *row.keys()]))
     args.output.mkdir(parents=True, exist_ok=True)
@@ -182,6 +199,11 @@ def run_saved_optimization(args):
     writer.writeheader()
     writer.writerows(rows)
     atomic_text(path, result.getvalue())
+    selected_path = (
+        Path(f"config/demo_selected_{tag}.yaml")
+        if demo
+        else (args.selected or Path("config/selected.yaml"))
+    )
     if winner:
         selected = SelectedConfig.model_validate(
             {
@@ -193,8 +215,12 @@ def run_saved_optimization(args):
                 }
             }
         )
-        selected_path = args.selected or Path("config/selected.yaml")
-        atomic_text(selected_path, yaml.safe_dump(selected.model_dump(exclude_none=True)))
+        header = f"# {label}" + chr(10) if demo else ""
+        atomic_text(selected_path, header + yaml.safe_dump(selected.model_dump(exclude_none=True)))
+    elif demo:
+        atomic_text(
+            selected_path, chr(10).join((f"# {label}", "status: infeasible", "selected: null", ""))
+        )
     return {
         "status": "selected" if winner else "infeasible",
         "source": "saved retrieval judgments",

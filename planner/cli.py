@@ -71,6 +71,9 @@ def parse_args() -> argparse.Namespace:
     optimize.add_argument(
         "--run-id", default="local", help="Reuse the ID to retain the Redis budget"
     )
+    optimize.add_argument(
+        "--demo", action="store_true", help="Saved RAG comparison at a disclosed demo bar"
+    )
     optimize.add_argument("--output", type=Path, default=Path("reports"))
     optimization_mode = optimize.add_mutually_exclusive_group()
     optimization_mode.add_argument("--mock", action="store_true", default=False)
@@ -88,6 +91,8 @@ def parse_args() -> argparse.Namespace:
 
 async def run(args: argparse.Namespace) -> dict | list:
     if args.command == "optimize":
+        if getattr(args, "demo", False) and not getattr(args, "saved_rag", False):
+            raise ValueError("--demo requires --saved-rag")
         if getattr(args, "saved_rag", False):
             from planner.saved_optimization import run_saved_optimization
 
