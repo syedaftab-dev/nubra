@@ -260,11 +260,18 @@ def main():
     lines += [
         "Fixed Groq judge: "
         + "; ".join(
-            f"{key} {case_counts[key]} scored v1 cases, {key_tokens[key]:,} used or conservatively reserved tokens"
+            f"{key} {case_counts[key]} scored cases, {key_tokens[key]:,} used or conservatively reserved tokens"
             for key in ("key1", "key2")
         )
         + ". A case can use both keys. Totals include agreement and synthetic probes.",
     ]
+    probe_path = ROOT / "key2-header-probe.json"
+    if probe_path.exists():
+        probe = load(probe_path)
+        headers = probe.get("headers", {})
+        lines.append(
+            f"Key2 quota probe returned HTTP {probe.get('status')} with {headers.get('x-ratelimit-remaining-requests', 'unknown')} daily requests and {headers.get('x-ratelimit-remaining-tokens', 'unknown')} minute tokens remaining. Daily-token independence was unconfirmed; the shared guard remains active."
+        )
     agreement = ROOT / "agreement.json"
     agreed = (
         [row for row in load(agreement) if row["status"] == "judged"] if agreement.exists() else []
@@ -476,6 +483,8 @@ def main():
         "",
         "Missing or failed judgments remain outside the averages. See [per-case usage, cost and latency](evaluation_cases.csv).",
     ]
+    if len(lines) >= 100:
+        lines = [line for line in lines if line]
     assert len(lines) < 100
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Wrote {len(lines)} lines to {REPORT}")

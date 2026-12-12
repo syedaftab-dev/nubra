@@ -14,7 +14,8 @@ services:
       WORKERS: ${WORKERS:-2}
       PLAN_MODE: ${PLAN_MODE:-live}
       MODEL_REGISTRY_PATH: ${MODEL_REGISTRY_PATH:-config/models.yaml}
-      MODEL_PIPELINE_PATH: ${MODEL_PIPELINE_PATH:-config/pipeline-rag-flashlite.yaml}
+      MODEL_PIPELINE_PATH: ${MODEL_PIPELINE_PATH:-config/pipeline.yaml}
+      MODEL_SELECTED_PATH: ${MODEL_SELECTED_PATH:-config/selected.yaml}
       LIVE_PROCESSING_APPROVED: ${LIVE_PROCESSING_APPROVED:-false}
       HF_HUB_OFFLINE: "1"
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}

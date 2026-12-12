@@ -2,6 +2,7 @@
 
 import csv
 import json
+from collections import Counter, defaultdict
 from pathlib import Path
 from textwrap import wrap
 
@@ -27,6 +28,84 @@ def render_pdf(sections, path):
         pdf.save(path)
 
 
+def audit_attempts(audit):
+    path = Path("data/processed/rag-final/clean_api.log")
+    ids = {row.get("request_id") for row in audit["requests"] if row.get("request_id")}
+    attempts = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines() if path.exists() else ():
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get("event") == "model_attempt" and event.get("request_id") in ids:
+            attempts.append(event)
+    by_stage = defaultdict(list)
+    for attempt in attempts:
+        by_stage[attempt["request_id"], attempt["stage"]].append(attempt)
+    retries = sum(
+        sum(
+            row["outcome"] != "success"
+            for row in sorted(stage, key=lambda row: row["attempt"])[:-1]
+        )
+        for stage in by_stage.values()
+    )
+    return {
+        "model_attempts": len(attempts),
+        "attempt_outcomes": dict(Counter(row["outcome"] for row in attempts)),
+        "retried_failed_attempts": retries,
+        "stages_with_model_switch": sum(
+            len({row["model_id"] for row in stage}) > 1 for stage in by_stage.values()
+        ),
+        "reported_input_tokens": sum(row["input_tokens"] or 0 for row in attempts),
+        "reported_output_tokens": sum(row["output_tokens"] or 0 for row in attempts),
+    }
+
+
+def write_example_index(live):
+    base = Path("examples")
+    if not any(live):
+        return
+    lines = [
+        "# Assignment examples",
+        "",
+        "The files record the live API responses to the original assignment scenarios. The test used the v2 Flash-Lite retrieval configuration with a December 9, 2026 as-of date.",
+        "",
+        "| Scenario | Plan steps | Prohibitions | Open questions |",
+        "|---|---:|---:|---:|",
+    ]
+    for i, answer in enumerate(live, 1):
+        if answer:
+            lines.append(
+                f"| [Scenario {i}](scenario{i}.json) | {len(answer['plan'])} | {len(answer['not_allowed'])} | {len(answer['open_questions'])} |"
+            )
+        else:
+            lines.append(f"| Scenario {i} (no saved answer) | — | — | — |")
+    lines += [
+        "",
+        "Reproduce against the ready live API with `python -m scripts.live_submission_examples`.",
+    ]
+    (base / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    first_plan = next((answer["plan"][0] for answer in live if answer.get("plan")), None)
+    if first_plan:
+        readme = Path("README.md")
+        text = readme.read_text(encoding="utf-8")
+        start, end = "<!-- live-response-example -->", "<!-- /live-response-example -->"
+        block = f"{start}\n\nA plan step returned by the live API (excerpt):\n\n```json\n{json.dumps(first_plan, ensure_ascii=False, indent=2)}\n```\n\n{end}"
+        if start in text:
+            left = text.index(start)
+            right = text.index(end, left) + len(end)
+            text = text[:left] + block + text[right:]
+        else:
+            text = text.replace(
+                "For infrastructure-only testing,",
+                block + "\n\nFor infrastructure-only testing,",
+                1,
+            )
+        readme.write_text(text, encoding="utf-8")
+
+
 def main():
     reports = Path("reports")
     rows = []
@@ -43,12 +122,19 @@ def main():
     baseline = next((row for row in rows if row["run_id"] == "rag-saved-flashlite"), None)
     selected = next((row for row in rows if row["run_id"] == f"rag-saved-{accepted}"), None)
     live = [read(Path("examples") / f"scenario{i}.json") for i in range(1, 4)]
+    write_example_index(live)
     example_count = sum(bool(row) for row in live)
     nonempty = sum(bool(row.get("plan")) for row in live)
     audit = read(Path("data/processed/rag-final/live_load.json"))
+    if audit:
+        audit["attempts"] = audit_attempts(audit)
+        (reports / "live_load.json").write_text(
+            json.dumps(audit, indent=2) + "\n", encoding="utf-8"
+        )
     startup = read(Path("data/processed/rag-final/startup.json"))
     v2s10 = read(ROOT / "flashlite-v2" / "S10-judged.json")
     v2s11 = read(ROOT / "flashlite-v2" / "S11-judged.json")
+    v2s17 = read(ROOT / "flashlite-v2" / "S17-judged.json")
     quality = selection.get("measured_quality")
     real_concurrency = audit.get("status_counts", {})
     totals = (
@@ -63,17 +149,19 @@ def main():
     example_summary = (
         f"Live assignment responses: {example_count}/3 schema-valid; {nonempty} include a plan."
     )
-    selection_summary = f"Selection: {accepted or 'none'}. Measured Q: {quality if quality is not None else 'unavailable'}. All gates met: {bool(selection.get('quality_bar_met'))}."
+    shown_quality = f"{quality:.3f}" if quality is not None else "unavailable"
+    selection_summary = f"Selection: {accepted or 'none'}. Measured Q: {shown_quality}. All gates met: {bool(selection.get('quality_bar_met'))}."
     cost = "The before/after cost comparison is pending."
     if baseline and selected:
         cost = (
-            f"List-price cost per answer: ${baseline['cost_per_answer_usd']} for v1 Flash-Lite to "
-            f"${selected['cost_per_answer_usd']} for {accepted}. Provider tariffs and recorded input/output "
+            f"List-price cost per answer: ${float(baseline['cost_per_answer_usd']):.6f} for v1 Flash-Lite to "
+            f"${float(selected['cost_per_answer_usd']):.6f} for {accepted}. Provider tariffs and recorded input/output "
             "tokens (including repair) determine this estimate. Actual configured free-route fees were zero."
         )
     concurrency = (
         f"25 parallel live API calls: {real_concurrency}; p50/p95 {audit['latency_p50_s']:.2f}/"
-        f"{audit['latency_p95_s']:.2f}s; ledger token delta {totals:,}. See the machine-readable audit for retries and errors."
+        f"{audit['latency_p95_s']:.2f}s; ledger token delta {totals:,}. "
+        f"Gateway log: {audit['attempts']['model_attempts']} attempts, {audit['attempts']['retried_failed_attempts']} failed attempts followed by retries, {audit['attempts']['stages_with_model_switch']} stage model switches."
         if audit
         else "The live 25-request run has no saved measurement yet. Historical independent mock audit: 25/25, p95 7.55s; Redis outage: 12 HTTP 503 and zero provider receipts."
     )
@@ -82,7 +170,10 @@ def main():
         "The judge attributed a missed obligation in each to the planner. S22 had a generic reason. "
         "The regression test reproduces the separate bug where an unsupported alternative discarded a supported "
         "prohibition. v2 preserves the cited prohibition and reports the unresolved alternative and specific reasons. "
-        f"v2 S10 Q: {v2s10.get('quality', 'pending')}; v2 S11 Q: {v2s11.get('quality', 'pending')}."
+        f"v2 S10 Q: {v2s10.get('quality', 'pending')}; v2 S11 Q: {v2s11.get('quality', 'pending')}. "
+        "A separate real error survived in v1 Flash-Lite S17: it advised requesting a static-IP update for extenuating "
+        "circumstances, citing doc_11 p41. The fixed judge judged that claim unsupported. "
+        f"v2 S17 Q: {v2s17.get('quality', 'pending')}."
     )
     table = [
         "| Combination | Cases | KP | GC | ST | Q | Hallucination | USD/answer | p50/p95 ms |",

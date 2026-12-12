@@ -62,7 +62,7 @@ def parse_args() -> argparse.Namespace:
     )
     optimize = commands.add_parser("optimize")
     optimize.add_argument("--eval", type=Path, default=OPTIMIZATION_DATA)
-    optimize.add_argument("--config", type=Path, default=Path("config/optimizer-mock.yaml"))
+    optimize.add_argument("--config", type=Path)
     optimize.add_argument("--registry", type=Path)
     optimize.add_argument("--pipeline", type=Path)
     optimize.add_argument("--selected", type=Path)
@@ -100,6 +100,7 @@ async def run(args: argparse.Namespace) -> dict | list:
         if getattr(args, "saved_rag", False) or (
             not getattr(args, "mock", False)
             and not getattr(args, "live", False)
+            and args.config is None
             and args.registry is None
             and args.pipeline is None
             and any(ROOT.glob("*/S*-judged.json"))
@@ -107,6 +108,13 @@ async def run(args: argparse.Namespace) -> dict | list:
             return run_saved_optimization(args)
         from planner.optimizer import run_optimizer
 
+        if args.config is None:
+            args.config = Path(
+                "config/optimizer-mock.yaml" if args.mock else "config/optimizer-live.yaml"
+            )
+        if not args.mock:
+            args.registry = args.registry or Path("config/models.yaml")
+            args.pipeline = args.pipeline or Path("config/pipeline.yaml")
         return await run_optimizer(args)
     if args.command == "models":
         from planner.gateway.probe import check_models

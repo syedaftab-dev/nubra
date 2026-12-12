@@ -179,15 +179,13 @@ def run_saved_optimization(args):
         version = "v2" if name.endswith("-v2") else "v1"
         digest = hashlib.sha256(f"retrieval\0{version}".encode())
         path_pipeline = (
-            "pipeline-rag-flashlite.yaml"
-            if name.startswith("flashlite")
-            else "pipeline-rag-free.yaml"
+            "pipeline.yaml" if name.startswith("flashlite") else "pipeline-rag-free.yaml"
         )
         for source in (
             args.eval,
             tariffs,
             Path("config") / path_pipeline,
-            Path("config/models-rag-free.yaml"),
+            Path("config/models.yaml"),
             Path("scripts/rag_final_evaluation.py"),
             Path("scripts/rag_saved_judge.py"),
             Path("planner/evaluation.py"),
@@ -252,10 +250,12 @@ def run_saved_optimization(args):
             }
         )
         header = f"# {label}" + chr(10) if demo else ""
-        atomic_text(
-            selected_path,
-            header + yaml.safe_dump(selected.model_dump(exclude_none=True), sort_keys=False),
-        )
+        values = selected.model_dump(exclude_none=True)
+        fields_first = {
+            key: values[key]
+            for key in ("quality_bar_met", "measured_quality", "quality_bar", "reason")
+        }
+        atomic_text(selected_path, header + yaml.safe_dump(fields_first | values, sort_keys=False))
     elif demo:
         atomic_text(
             selected_path, chr(10).join((f"# {label}", "status: infeasible", "selected: null", ""))

@@ -156,7 +156,12 @@ async def collect(
                     "2026-12-12": 15 if retry_provider else 9 if retry_connections else 0,
                 }.get(day, 0)
                 if not await redis.eval(
-                    _RESERVE, 1, f"nubra:rag:saved:gemini38:{day}", 1, quota_cap, prior
+                    _RESERVE,
+                    1,
+                    f"nubra:rag:saved:gemini38:{day}",
+                    1,
+                    20 if retry else quota_cap,
+                    prior,
                 ):
                     daily_limited = True
                     raise GatewayError("rate_limited")
@@ -346,12 +351,12 @@ async def main(
             f"S{i:02}": scenarios[f"S{i:02}"] for i in range(11 if retry_provider else 9, 15)
         }
 
-    pipeline = "pipeline-rag-flashlite.yaml" if planner == "flashlite" else "pipeline-rag-free.yaml"
+    pipeline = "pipeline.yaml" if planner == "flashlite" else "pipeline-rag-free.yaml"
     settings = Settings.from_env().model_copy(
         update={
             "planner_mode": "retrieval",
             "live_billing_approved": False,
-            "model_registry_path": Path("config/models-rag-free.yaml"),
+            "model_registry_path": Path("config/models.yaml"),
             "model_pipeline_path": Path("config") / pipeline,
             "model_selected_path": folder / "no-selection.yaml",
             "request_deadline_s": 1800,

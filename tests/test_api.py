@@ -160,6 +160,24 @@ def test_structured_http_error(clients: tuple[AsyncMock, AsyncMock]) -> None:
     assert response.headers["X-Request-ID"]
 
 
+def test_planning_waits_for_atomic_index_publication(clients: tuple[AsyncMock, AsyncMock]) -> None:
+    redis, qdrant = clients
+    qdrant.get_collection_aliases.return_value.aliases = []
+    app = create_app(
+        Settings.from_env({"PLAN_MODE": "mock"}),
+        redis_factory=Mock(return_value=redis),
+        qdrant_factory=Mock(return_value=qdrant),
+    )
+    with TestClient(app) as client:
+        assert client.get("/healthz").status_code == 200
+        for response in (
+            client.get("/readyz"),
+            client.post("/v1/plan", json={"scenario": "Check the test concern."}),
+        ):
+            assert response.status_code == 503
+            assert response.json()["error"]["type"] == "index_building"
+
+
 @pytest.mark.asyncio
 async def test_stalled_redis_probe_is_bounded(
     clients: tuple[AsyncMock, AsyncMock], monkeypatch: pytest.MonkeyPatch

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sys
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict, dataclass
@@ -241,9 +242,14 @@ def prepare_plan(
 
 def prepare_pages(paths: CorpusPaths, plan: CorpusPlan, ocr_mode: str) -> list[Page]:
     pages: list[Page] = []
-    for source in plan.sources:
+    for ordinal, source in enumerate(plan.sources, 1):
         if source.id in plan.document_blockers:
             continue
+        print(
+            f"Indexing: extracting document {ordinal}/{len(plan.sources)} ({source.id})",
+            file=sys.stderr,
+            flush=True,
+        )
         path = plan.converted.get(source.id, paths.raw / source.filename)
         pages.extend(extract_pages(source, path, plan.tools, plan.checklist, ocr_mode))
     return pages
@@ -369,6 +375,7 @@ async def ingest(
                 "seconds": round(perf_counter() - started, 3),
             }
     pages = await asyncio.to_thread(prepare_pages, paths, plan, ocr_mode)
+    print(f"Indexing: chunking {len(pages)} extracted pages", file=sys.stderr, flush=True)
     unresolved_overrides = sorted(
         [page.source.id, page.number]
         for page in pages
@@ -434,6 +441,7 @@ async def ingest(
         ),
         jsonl=True,
     )
+    print(f"Indexing: encoding and publishing {len(chunks)} chunks", file=sys.stderr, flush=True)
     await build_index(client, embedder, chunks, manifest, alias, batch_size)
     write_json(output / "index_manifest.json", manifest.model_dump(mode="json"))
     return {

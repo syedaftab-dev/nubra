@@ -22,8 +22,12 @@ SCENARIOS = (
 
 async def request(client, scenario):
     start = monotonic()
-    if time_left() <= 0:
-        return {"status": None, "error": "model cutoff reached", "wall_s": 0}
+    if time_left() <= 625:
+        return {
+            "status": None,
+            "error": "server deadline would cross the model cutoff",
+            "wall_s": 0,
+        }
     try:
         async with asyncio.timeout(time_left()):
             response = await client.post("/v1/plan", json={"scenario": scenario})

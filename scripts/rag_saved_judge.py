@@ -762,7 +762,6 @@ async def main(
     if credentials["key1"] == credentials["key2"]:
         raise ValueError("The fixed judge requires two distinct credentials")
     require_judge_permission(settings, registry, pipeline)
-    cases = sorted(load_cases(Path("eval/scenarios.jsonl")), key=lambda case: case.id)
     redis = create_redis_client(settings)
     try:
         ledger = RedisBudgetStore(redis, settings.total_budget_usd, namespace="rag-saved-judge")
@@ -792,6 +791,7 @@ async def main(
             if probe:
                 await probe_key2_headers(harness, settings)
                 return
+            cases = sorted(load_cases(Path("eval/scenarios.jsonl")), key=lambda case: case.id)
 
             async def judge_saved_folders():
                 if agreement:
@@ -802,11 +802,7 @@ async def main(
                 return True
 
             while not await judge_saved_folders():
-                if (
-                    harness.daily_rejected
-                    or not harness.resume_in
-                    or harness.resume_in >= time_left()
-                ):
+                if not harness.resume_in or harness.resume_in >= time_left():
                     break
                 print(
                     f"Judge quota stopped the run; resuming after {harness.resume_in:.0f}s.",
