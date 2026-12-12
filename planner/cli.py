@@ -22,7 +22,11 @@ from planner.retrieval_eval import OPTIMIZATION_DATA, evaluate, read_scenarios
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qdrant-url", default=os.environ.get("QDRANT_URL", "http://qdrant:6333"))
-    parser.add_argument("--model-cache", type=Path, default=Path("data/processed/models"))
+    parser.add_argument(
+        "--model-cache",
+        type=Path,
+        default=Path(os.environ.get("NUBRA_EMBEDDING_CACHE", "data/processed/models")),
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     load = commands.add_parser("ingest")
     start_index = commands.add_parser("bootstrap")

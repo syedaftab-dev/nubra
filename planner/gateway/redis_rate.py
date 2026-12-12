@@ -1,8 +1,10 @@
 """Shared rolling admission windows driven by Redis server time."""
 
 import asyncio
+from datetime import datetime, time, timedelta
 from hashlib import sha256
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -16,12 +18,19 @@ WINDOW_MS = 60_000
 MAX_TOKENS = 2**50
 
 WINDOW_SCRIPT = """
-local window, tokens, closed, caps = unpack(KEYS)
+local window, tokens, closed, caps, daily = unpack(KEYS)
 local op, id = ARGV[1], ARGV[2]
 local time = redis.call('TIME')
 local now = tonumber(time[1]) * 1000000 + tonumber(time[2])
 local boundary = string.format('%.0f', now - 60000000)
 local score = string.format('%.0f', now)
+local function day_window(start_arg, end_arg)
+    local start = tonumber(start_arg) or 0
+    local finish = tonumber(end_arg) or 0
+    if start == 0 then return string.format('%.0f', now - 86400000000), 86401000 end
+    if now < start or now >= finish then return nil, nil end
+    return string.format('%.0f', start - 1), math.ceil((finish - now) / 1000) + 1000
+end
 local expired = redis.call('ZRANGEBYSCORE', window, '-inf', boundary)
 for _, key in ipairs(expired) do
     redis.call('HDEL', tokens, key)
@@ -46,6 +55,18 @@ if op == 'dispatch' then
     if not redis.call('ZSCORE', window, id) or redis.call('SISMEMBER', closed, id) == 1 then
         return {'invalid'}
     end
+    local stored = redis.call('GET', caps) or ''
+    local day_cap = tonumber(string.match(stored, '^%d+:%d+:(%d+)$')) or 0
+    if day_cap > 0 then
+        local day_boundary, ttl = day_window(ARGV[3], ARGV[4])
+        if not day_boundary then return {'day_changed'} end
+        redis.call('ZREMRANGEBYSCORE', daily, '-inf', day_boundary)
+        if not redis.call('ZSCORE', daily, id) and redis.call('ZCARD', daily) >= day_cap then
+            return {'daily_limit'}
+        end
+        redis.call('ZADD', daily, 'NX', score, id)
+        redis.call('PEXPIRE', daily, ttl)
+    end
     redis.call('ZADD', window, 'XX', score, id)
     for _, key in ipairs({window, tokens, caps}) do redis.call('PEXPIRE', key, 61000) end
     return {'ok'}
@@ -54,7 +75,15 @@ local rpm, tpm, requested = tonumber(ARGV[3]), tonumber(ARGV[4]), tonumber(ARGV[
 local rows = redis.call('ZRANGE', window, 0, -1, 'WITHSCORES')
 local count = #rows / 2
 local previous = redis.call('GET', caps)
+local day_cap = tonumber(ARGV[6])
 local limits = ARGV[3] .. ':' .. ARGV[4]
+if day_cap > 0 then
+    limits = limits .. ':' .. ARGV[6]
+    local day_boundary = day_window(ARGV[7], ARGV[8])
+    if not day_boundary then return {'day_changed'} end
+    redis.call('ZREMRANGEBYSCORE', daily, '-inf', day_boundary)
+    if redis.call('ZCARD', daily) >= day_cap then return {'daily_limit'} end
+end
 if count > 0 and previous ~= limits then return {'invalid'} end
 local used, amounts = 0, {}
 for i = 1, #rows, 2 do
@@ -83,6 +112,19 @@ return {'admitted', math.floor(now / 1000)}
 """
 
 
+def daily_bounds(zone: str | None) -> tuple[int, int]:
+    if zone is None:
+        return 0, 0
+    try:
+        tz = ZoneInfo(zone)
+    except ZoneInfoNotFoundError:
+        raise GatewayError("accounting_unavailable") from None
+    day = datetime.now(tz).date()
+    start = datetime.combine(day, time.min, tzinfo=tz)
+    end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz)
+    return int(start.timestamp()) * 1_000_000, int(end.timestamp()) * 1_000_000
+
+
 class RedisRateLimiter:
     def __init__(self, client: Redis, *, namespace: str = "runtime") -> None:
         if not NAMESPACE.fullmatch(namespace):
@@ -93,7 +135,7 @@ class RedisRateLimiter:
     def keys(self, group: str) -> tuple[str, ...]:
         digest = sha256(group.encode()).hexdigest()
         prefix = f"nubra:rate:{{{self.namespace}:{digest}}}"
-        return tuple(f"{prefix}:{part}" for part in ("window", "tokens", "closed", "caps"))
+        return tuple(f"{prefix}:{part}" for part in ("window", "tokens", "closed", "caps", "daily"))
 
     async def _run(self, group: str, *args: str | int) -> tuple[str, int | None]:
         keys = self.keys(group)
@@ -102,7 +144,7 @@ class RedisRateLimiter:
                 result = await self.client.eval(WINDOW_SCRIPT, len(keys), *keys, *args)
             if isinstance(result, list) and result:
                 tag = result[0].decode("ascii") if isinstance(result[0], bytes) else result[0]
-                if tag == "ok" and len(result) == 1:
+                if tag in ("ok", "daily_limit", "day_changed") and len(result) == 1:
                     return tag, None
                 if tag in ("wait", "admitted") and len(result) == 2 and type(result[1]) is int:
                     return tag, result[1]
@@ -117,11 +159,26 @@ class RedisRateLimiter:
         if tokens > tpm:
             raise GatewayError("rate_limited", provider_hint="reservation_exceeds_tpm")
         id_ = uuid4().hex
-        tag, value = await self._run(group, "acquire", id_, rpm, tpm, tokens)
+        zone = limits.daily_quota_timezone
+        for _ in range(2):
+            tag, value = await self._run(
+                group,
+                "acquire",
+                id_,
+                rpm,
+                tpm,
+                tokens,
+                limits.requests_per_day or 0,
+                *daily_bounds(zone),
+            )
+            if tag != "day_changed":
+                break
         if tag == "admitted" and value is not None:
-            return RateAdmission(group, id_, value)
+            return RateAdmission(group, id_, value, zone)
         if tag == "wait" and value is not None and 0 < value <= WINDOW_MS:
             raise GatewayError("rate_limited", retry_after=value / 1000)
+        if tag == "daily_limit":
+            raise GatewayError("rate_limited", provider_hint="requests_per_day")
         raise GatewayError("accounting_unavailable")
 
     async def reconcile(
@@ -140,6 +197,16 @@ class RedisRateLimiter:
             raise GatewayError("accounting_unavailable")
 
     async def mark_dispatched(self, admission: RateAdmission) -> None:
-        tag, _ = await self._run(admission.group, "dispatch", admission.id)
+        for _ in range(2):
+            tag, _ = await self._run(
+                admission.group,
+                "dispatch",
+                admission.id,
+                *daily_bounds(admission.daily_quota_timezone),
+            )
+            if tag != "day_changed":
+                break
+        if tag == "daily_limit":
+            raise GatewayError("rate_limited", provider_hint="requests_per_day")
         if tag != "ok":
             raise GatewayError("accounting_unavailable")

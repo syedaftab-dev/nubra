@@ -4,7 +4,7 @@ Nubra is a cited regulatory planning service for business scenarios involving th
 
 ## Quick Start
 
-Docker Engine with Compose v2 and the supplied corpus in `data/raw/` are required. Keep `page_qa_review.csv` in the repository root. The first startup downloads the local embedding models and builds or restores the Qdrant index. It may take several minutes.
+Docker Engine with Compose v2 and the supplied corpus in `data/raw/` are required. Keep `page_qa_review.csv` in the repository root. The image build caches the public embedding models. On startup, Qdrant loads a compatible portable index from `artifacts/index/` and publishes it atomically. When no compatible index is available, ingestion builds it from the corpus.
 
 1. Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in a POSIX shell). Add your `GEMINI_API_KEY` and `GROQ_API_KEY`. Set `LIVE_PROCESSING_APPROVED=true` after confirming that your provider accounts may process the supplied data. Leave billing approval off for the default free routes.
 2. Run `docker compose up`. Watch the `ingest` logs while the index builds. The API returns `503 index_building` while Qdrant awaits publication. Check [health](http://localhost:8000/healthz) and [readiness](http://localhost:8000/readyz).
@@ -215,6 +215,8 @@ For deterministic optimizer plumbing tests, use `--mock` with a fresh run ID and
 ## Concurrency, rate limits, and budgets
 
 Each worker owns request-local state. Redis Lua scripts and Redis server time coordinate the global spend ledger and strict rolling-window RPM/TPM. The service tracks confirmed, reserved, and uncertain expenditure; expired reservations become uncertain rather than refunded. Redis failures fail closed. A request budget remains in process, and every retry, fallback, verifier, repair, and judge attempt passes through the gateway. Advanced daily quotas, provider reset policies, and shared cooldown machinery are deferred.
+
+The Gemini registry uses `quota_scope: model`. Aliases that use the same upstream model and credential share a Redis window. Gemini 3.8 uses the configured America/Los_Angeles daily reset. A daily quota with no time zone uses a rolling 24-hour window. The controlled evaluation can use `--second-gemini-project` to route only Gemini 3.8 planner and repair attempts through `GEMINI_API_KEY_2`. Set that key only for a separate, authorized project. The fixed Groq judge records the credential label for each judged case and observes the shared provider allowance.
 
 ## Tests and recorded results
 

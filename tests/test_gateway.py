@@ -243,6 +243,34 @@ def test_environment_references_and_lowest_shared_limits(caplog) -> None:
     assert all(value not in caplog.text + repr(first) for value in ENV.values())
 
 
+def test_model_quota_preserves_independent_limits_on_one_credential():
+    lite = model(
+        "lite",
+        model="provider-lite",
+        quota_scope="model",
+        limits={
+            "requests_per_minute": 1,
+            "tokens_per_minute": 20_000,
+            "requests_per_day": 50,
+        },
+    )
+    flash = model(
+        "flash",
+        model="provider-flash",
+        quota_scope="model",
+        limits={
+            "requests_per_minute": 5,
+            "tokens_per_minute": 250_000,
+            "requests_per_day": 20,
+        },
+    )
+    snapshot = registry(lite, flash, lite | {"id": "another-lite-route"}).models
+    assert snapshot["lite"].quota_group != snapshot["flash"].quota_group
+    assert snapshot["lite"].quota_group == snapshot["another-lite-route"].quota_group
+    assert snapshot["lite"].limits.requests_per_day == 50
+    assert snapshot["flash"].limits.requests_per_minute == 5
+
+
 @pytest.mark.asyncio
 async def test_adapters_and_configuration_switching() -> None:
     def provider(wire):

@@ -73,6 +73,8 @@ def resolve_registry(
     for model in entries:
         if not model.enabled or model.shared_quota_group is None:
             continue
+        if model.quota_scope == "model":
+            raise ValueError("Model-scoped quota cannot declare a shared quota group")
         previous = declared_groups.setdefault(account_for(model), model.shared_quota_group)
         if previous != model.shared_quota_group:
             raise ValueError(
@@ -81,6 +83,8 @@ def resolve_registry(
 
     def group(model: ModelConfig) -> str:
         account = account_for(model)
+        if model.quota_scope == "model":
+            return f"model:{account[0]}/{account[1]}/{model.model}"
         explicit = declared_groups.get(account)
         return f"shared:{explicit}" if explicit else f"account:{account[0]}/{account[1]}"
 
@@ -149,7 +153,7 @@ class StageRoutes(RegistryModel):
 
 class PipelineConfig(RegistryModel):
     stages: StageRoutes
-    planner_prompt_version: Literal["v1", "v2"] = "v2"
+    planner_prompt_version: Literal["v1", "v2", "v3"] = "v2"
 
     @model_validator(mode="after")
     def validate_stages(self) -> Self:
@@ -174,7 +178,7 @@ class PipelineConfig(RegistryModel):
 class SelectedConfig(RegistryModel):
     stages: dict[StageName, str | None]
     mode: Literal["deterministic_mock"] | None = None
-    planner_prompt_version: Literal["v1", "v2"] | None = None
+    planner_prompt_version: Literal["v1", "v2", "v3"] | None = None
     quality_bar_met: bool | None = None
     measured_quality: float | None = None
     quality_bar: float | None = None

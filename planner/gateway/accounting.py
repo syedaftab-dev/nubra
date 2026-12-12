@@ -129,6 +129,7 @@ class RateAdmission:
     group: str
     id: str
     admitted_at_ms: int | None = None
+    daily_quota_timezone: str | None = None
 
 
 class RateLimiter(Protocol):

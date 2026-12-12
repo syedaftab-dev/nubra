@@ -50,7 +50,7 @@ services:
     build:
       context: .
       target: ingestion
-    command: ["bootstrap"]
+    command: ["bootstrap", "--artifact", "/app/prebuilt-index/index-v1.jsonl.gz"]
     depends_on:
       - qdrant
     environment:
@@ -58,6 +58,7 @@ services:
     volumes:
       - ${NUBRA_RAW_DIR:-./data/raw}:/app/data/raw:ro
       - ${NUBRA_PROCESSED_DIR:-./data/processed}:/app/data/processed
+      - ${NUBRA_INDEX_DIR:-./artifacts/index}:/app/prebuilt-index:ro
       - ./config/corpus_manifest.yaml:/app/config/corpus_manifest.yaml:ro
       - ./config/amendments.yaml:/app/config/amendments.yaml:ro
       - ./page_qa_review.csv:/app/page_qa_review.csv:ro

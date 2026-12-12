@@ -134,7 +134,8 @@ def main():
     startup = read(Path("data/processed/rag-final/startup.json"))
     v2s10 = read(ROOT / "flashlite-v2" / "S10-judged.json")
     v2s11 = read(ROOT / "flashlite-v2" / "S11-judged.json")
-    v2s17 = read(ROOT / "flashlite-v2" / "S17-judged.json")
+    s17 = read(ROOT / "flashlite-v3" / "S17-result.json")
+    judged_s17 = read(ROOT / "flashlite-v3" / "S17-judged.json")
     quality = selection.get("measured_quality")
     real_concurrency = audit.get("status_counts", {})
     totals = (
@@ -159,21 +160,27 @@ def main():
             "tokens (including repair) determine this estimate. Actual configured free-route fees were zero."
         )
     concurrency = (
-        f"25 parallel live API calls: {real_concurrency}; p50/p95 {audit['latency_p50_s']:.2f}/"
+        f"25 parallel live API calls: {int(real_concurrency.get('200', 0))}/25 successful "
+        f"({int(real_concurrency.get('200', 0)) / 25:.0%}); statuses {real_concurrency}; p50/p95 {audit['latency_p50_s']:.2f}/"
         f"{audit['latency_p95_s']:.2f}s; ledger token delta {totals:,}. "
         f"Gateway log: {audit['attempts']['model_attempts']} attempts, {audit['attempts']['retried_failed_attempts']} failed attempts followed by retries, {audit['attempts']['stages_with_model_switch']} stage model switches."
         if audit
-        else "The live 25-request run has no saved measurement yet. Historical independent mock audit: 25/25, p95 7.55s; Redis outage: 12 HTTP 503 and zero provider receipts."
+        else "The live 25-request run has no saved measurement yet."
+    )
+    questions = s17.get("answer", {}).get("open_questions", [])
+    outcome = (
+        "Rerun open question: " + questions[0]["question"] + " " + questions[0]["why_unclear"]
+        if questions
+        else f"Rerun status: {s17.get('error', 'saved without an open question' if s17 else 'pending')}."
     )
     analysis = (
-        "Saved v1 Flash-Lite retained the core prohibition in S10 (Q 0.500) and S11 (Q 0.600). "
-        "The judge attributed a missed obligation in each to the planner. S22 had a generic reason. "
-        "The regression test reproduces the separate bug where an unsupported alternative discarded a supported "
-        "prohibition. v2 preserves the cited prohibition and reports the unresolved alternative and specific reasons. "
-        f"v2 S10 Q: {v2s10.get('quality', 'pending')}; v2 S11 Q: {v2s11.get('quality', 'pending')}. "
-        "A separate real error survived in v1 Flash-Lite S17: it advised requesting a static-IP update for extenuating "
-        "circumstances, citing doc_11 p41. The fixed judge judged that claim unsupported. "
-        f"v2 S17 Q: {v2s17.get('quality', 'pending')}."
+        "S17 asked about documents, approval timing and the evidence threshold for a second static-IP change. "
+        "v1 Flash-Lite presented the request mechanism as a plan step using doc_11 p41. The passage permits contacting "
+        "the broker in extraordinary circumstances, while the saved citation does not establish an SLA, an evidence threshold, "
+        "or approval. The fixed judge marked the final claim unsupported. v3 directs the planner to separate a request from "
+        "approval and name missing process details. "
+        f"{outcome} Fixed-judge Q: {judged_s17.get('quality', 'pending')}. This is a PARTIAL targeted rerun. "
+        f"v2 S10 Q: {v2s10.get('quality', 'pending')}; v2 S11 Q: {v2s11.get('quality', 'pending')}."
     )
     table = [
         "| Combination | Cases | KP | GC | ST | Q | Hallucination | USD/answer | p50/p95 ms |",
@@ -182,6 +189,8 @@ def main():
     plain = []
     for row in rows:
         label = row["run_id"].removeprefix("rag-saved-")
+        if row["case_count"] != "22" or row["status"] != "completed":
+            label += " (PARTIAL)"
         if row["quality"]:
             metrics = [
                 f"{float(row[key]):.3f}" for key in ("kp", "gc", "st", "quality", "hallucination")

@@ -3,7 +3,6 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -68,9 +67,14 @@ def approved_live_registry(settings: Settings, models: ModelRegistry) -> Runtime
 
 
 def build_live_runtime(
-    settings: Settings, qdrant: AsyncQdrantClient, budgets: BudgetStore, limiter: RateLimiter
+    settings: Settings,
+    qdrant: AsyncQdrantClient,
+    budgets: BudgetStore,
+    limiter: RateLimiter,
+    *,
+    registry_override: ModelRegistry | None = None,
 ) -> PlanRuntime:
-    models = load_model_registry(settings.model_registry_path)
+    models = registry_override or load_model_registry(settings.model_registry_path)
     registry = approved_live_registry(settings, models)
     selection = read_selection(settings.model_selected_path)
     if selection is not None and selection.mode == "deterministic_mock":
@@ -100,7 +104,7 @@ def build_live_runtime(
         configured_live_models=frozenset(registry.models),
         **gateway_options,
     )
-    retriever = Retriever(qdrant, LocalEmbeddings(Path("data/processed/models")))
+    retriever = Retriever(qdrant, LocalEmbeddings(settings.embedding_cache))
     return PlanRuntime(
         compile_workflow(settings, gateway, retriever, AmendmentResolver.load()),
         gateway,
@@ -133,7 +137,7 @@ def build_mock_runtime(
     handler: Callable[[httpx.Request], httpx.Response] = mock_completion,
 ) -> PlanRuntime:
     resolver = AmendmentResolver.load()
-    retriever = Retriever(qdrant, LocalEmbeddings(Path("data/processed/models")))
+    retriever = Retriever(qdrant, LocalEmbeddings(settings.embedding_cache))
     registry = ModelRegistry.model_validate(
         {
             "models": [

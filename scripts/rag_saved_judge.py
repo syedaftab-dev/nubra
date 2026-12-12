@@ -740,6 +740,9 @@ async def main(
 ):
     if time_left() <= 0:
         return
+    if (agreement or folders == ["flashlite-v2"]) and (ROOT / "project2-priority").exists():
+        print("Deferred until the prioritized Gemini 3.8 judging finishes.", flush=True)
+        return
     settings = Settings.from_env().model_copy(update={"live_billing_approved": False})
     models = load_model_registry(Path("config/models-rag-free.yaml"))
     registry = approved_live_registry(settings, models)
@@ -826,7 +829,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--folder",
         action="append",
-        choices=("flashlite", "gemini38", "flashlite-v2", "gemini38-v2"),
+        choices=("flashlite", "gemini38", "flashlite-v2", "gemini38-v2", "flashlite-v3"),
         default=[],
     )
     parser.add_argument("--key-label", choices=("key1", "key2"))

@@ -131,7 +131,7 @@ def _supported(
 
 
 def _version_two(gateway: ModelGateway) -> bool:
-    return getattr(getattr(gateway, "pipeline", None), "planner_prompt_version", "v2") == "v2"
+    return getattr(getattr(gateway, "pipeline", None), "planner_prompt_version", "v2") != "v1"
 
 
 @dataclass(frozen=True)

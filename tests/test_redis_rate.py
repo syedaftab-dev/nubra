@@ -70,6 +70,57 @@ async def test_rolling_expiry_and_duplicate_reconciliation(ledger):
 
 
 @pytest.mark.asyncio
+async def test_daily_request_count_is_atomic_at_dispatch_and_model_scoped(ledger):
+    first, second, namespace = ledger
+    clients = [RedisRateLimiter(client, namespace=namespace) for client in (first, second)]
+    limits = ModelLimits(requests_per_minute=5, tokens_per_minute=1000, requests_per_day=1)
+    keys = clients[0].keys("first-model")
+    try:
+        first_attempt, second_attempt = await asyncio.gather(
+            *(client.acquire("first-model", limits, 20) for client in clients)
+        )
+        result = await asyncio.gather(
+            clients[0].mark_dispatched(first_attempt),
+            clients[1].mark_dispatched(second_attempt),
+            return_exceptions=True,
+        )
+        denials = [value for value in result if isinstance(value, GatewayError)]
+        assert len(denials) == 1 and denials[0].provider_hint == "requests_per_day"
+        assert await first.zcard(keys[-1]) == 1
+        other = await clients[1].acquire("second-model", limits, 20)
+        await clients[1].mark_dispatched(other)
+    finally:
+        await first.delete(*keys, *clients[1].keys("second-model"))
+
+
+@pytest.mark.asyncio
+async def test_calendar_daily_limit_expires_at_its_midnight_boundary(ledger, monkeypatch):
+    first, _, namespace = ledger
+    limiter = RedisRateLimiter(first, namespace=namespace)
+    limits = ModelLimits(
+        requests_per_minute=5,
+        tokens_per_minute=1000,
+        requests_per_day=1,
+        daily_quota_timezone="America/Los_Angeles",
+    )
+    keys = limiter.keys("calendar-model")
+    seconds, _ = await first.time()
+    start = (seconds - 20) * 1_000_000
+    monkeypatch.setattr(
+        "planner.gateway.redis_rate.daily_bounds", lambda _: (start, start + 86_400_000_000)
+    )
+    try:
+        await first.zadd(keys[-1], {"previous-day": start - 1})
+        ticket = await limiter.acquire("calendar-model", limits, 40)
+        await limiter.mark_dispatched(ticket)
+        assert await first.zscore(keys[-1], "previous-day") is None
+        with pytest.raises(GatewayError, match="quota"):
+            await limiter.acquire("calendar-model", limits, 40)
+    finally:
+        await first.delete(*keys)
+
+
+@pytest.mark.asyncio
 async def test_gateway_shared_group_deadline_and_token_violation(ledger):
     first, _, namespace = ledger
     limits = {"requests_per_minute": 1, "tokens_per_minute": 10000}

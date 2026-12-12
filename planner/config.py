@@ -49,6 +49,9 @@ class Settings(BaseModel):
     full_context_cache: Path = Field(
         Path("data/processed/full-context/calls"), validation_alias="FULL_CONTEXT_CACHE"
     )
+    embedding_cache: Path = Field(
+        Path("data/processed/models"), validation_alias="NUBRA_EMBEDDING_CACHE"
+    )
     live_processing_approved: bool = Field(False, validation_alias="LIVE_PROCESSING_APPROVED")
     live_billing_approved: bool = Field(False, validation_alias="LIVE_BILLING_APPROVED")
     live_evaluation_approved: bool = Field(False, validation_alias="LIVE_EVALUATION_APPROVED")
@@ -114,6 +117,7 @@ class ModelLimits(RegistryModel):
     requests_per_minute: PositiveInt
     tokens_per_minute: PositiveInt
     requests_per_day: PositiveInt | None = None
+    daily_quota_timezone: Literal["America/Los_Angeles"] | None = None
     tokens_per_day: PositiveInt | None = None
 
 
@@ -188,6 +192,7 @@ class ModelConfig(RegistryModel):
     context_window: PositiveInt | None = None
     max_output_tokens: PositiveInt | None = None
     shared_quota_group: NonEmptyString | None = None
+    quota_scope: Literal["account", "model"] = "account"
     max_tokens_param: OutputParameter | None = None
     supports_temperature: bool | None = None
     extra_body: dict[str, JsonValue] = Field(default_factory=dict, repr=False)

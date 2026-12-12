@@ -348,6 +348,8 @@ async def bootstrap(
         action = "metadata_synchronized"
         points = scroll_points(client, existing.collection, batch_size)
     else:
+        if not artifact.is_file() and artifact != DEFAULT_ARTIFACT and DEFAULT_ARTIFACT.is_file():
+            artifact = DEFAULT_ARTIFACT
         try:
             if not artifact.is_file():
                 raise ArtifactError("No local index artifact was provided")

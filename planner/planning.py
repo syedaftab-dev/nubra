@@ -54,6 +54,15 @@ passages cannot answer something the scenario asks, or when the scenario is outs
 documents, and give the specific reason. Cite up to 3 passages per item, including the
 controlling later circular or amendment."""
 )
+PLANNER_PROMPT_V3 = (
+    PLANNER_PROMPT
+    + """
+Answer the specific decision or procedural detail the scenario asks for. Distinguish a permission
+to contact someone or request an exception from approval, an entitlement, or an obligation.
+When the evidence only establishes how to request an exception, keep that limited fact separate.
+Identify the requested criteria, documentation, or timing that the supplied sources omit.
+Do not present a request mechanism as an answer about the outcome of the request."""
+)
 
 
 class DraftModel(BaseModel):
@@ -201,6 +210,8 @@ async def plan_scenario(
     *,
     require_coverage: bool = True,
 ) -> UnverifiedPlanDraft:
+    version = getattr(getattr(gateway, "pipeline", None), "planner_prompt_version", "v2")
+    prompt = {"v1": PLANNER_PROMPT_V1, "v2": PLANNER_PROMPT, "v3": PLANNER_PROMPT_V3}[version]
     aliases = (
         {item.evidence.chunk_id: f"E{index}" for index, item in enumerate(resolved.chunks, 1)}
         if state.full_context
@@ -306,13 +317,7 @@ async def plan_scenario(
         (
             Message(
                 role="system",
-                content=(
-                    PLANNER_PROMPT_V1
-                    if gateway.pipeline is not None
-                    and gateway.pipeline.planner_prompt_version == "v1"
-                    else PLANNER_PROMPT
-                )
-                + (FULL_CONTEXT_PROMPT if state.full_context else ""),
+                content=prompt + (FULL_CONTEXT_PROMPT if state.full_context else ""),
             ),
             Message(
                 role="user", content=json.dumps(data, ensure_ascii=False, separators=(",", ":"))

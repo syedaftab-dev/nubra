@@ -1,0 +1,3 @@
+planner_model: gemini-3.8-flash
+primary_key_env: GEMINI_API_KEY
+secondary_key_env: GEMINI_API_KEY_2
