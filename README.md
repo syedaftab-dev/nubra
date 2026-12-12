@@ -2,86 +2,27 @@
 
 Nubra is a cited regulatory planning service for business scenarios involving the supplied SEBI and NSE corpus. It returns proposed actions, prohibited actions with compliant alternatives, unresolved questions, citations, and usage details.
 
-## Quick Start: test the API
+## Quick Start
 
-**No frontend installation is required. Swagger UI is the interactive testing interface.** Mock mode exercises the API and retrieval infrastructure; its generated output is synthetic and is not evidence of regulatory answer quality.
+Docker Engine with Compose v2 and the supplied corpus in `data/raw/` are required. Keep `page_qa_review.csv` in the repository root. The first startup downloads the local embedding models and builds or restores the Qdrant index. It may take several minutes.
 
-### Prerequisites
-
-- Docker Engine and Docker Compose v2.
-- Python 3.11 and `uv` only for local provider checks and evaluation; the Docker mock API does not require them on the host.
-- The supplied corpus in `data/raw/` and `page_qa_review.csv`. Corpus files are not bundled in this repository. The API will not become ready until the local index is available.
-- Internet access for the first image build and, if not already cached, the local embedding models.
-
-The `.env.example` defaults to `PLAN_MODE=disabled`. From the repository root, create a local environment file if needed, select mock mode, and explicitly use the mock registry and pipeline.
-
-**Windows PowerShell:**
-
-```powershell
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
-$env:PLAN_MODE = "mock"
-docker compose build
-docker compose run --rm --no-deps ingest prepare-models
-docker compose up -d
-```
-
-**Linux or macOS:**
-
-```sh
-test -f .env || cp .env.example .env
-export PLAN_MODE=mock
-docker compose build
-docker compose run --rm --no-deps ingest prepare-models
-docker compose up -d
-```
-
-`prepare-models` is needed once when the embedding models are not already cached. If a compatible index and model cache are already present, start with `docker compose up -d`. Wait for ingestion to complete, then check:
-
-- Health: [http://localhost:8000/healthz](http://localhost:8000/healthz)
-- Readiness: [http://localhost:8000/readyz](http://localhost:8000/readyz)
-- Swagger UI: [http://localhost:8000/docs](http://localhost:8000/docs)
-- OpenAPI: [http://localhost:8000/openapi.json](http://localhost:8000/openapi.json)
-
-In Swagger UI, open **POST /v1/plan**, select **Try it out**, paste this sample scenario, then select **Execute**:
+1. Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in a POSIX shell). Add your `GEMINI_API_KEY` and `GROQ_API_KEY`. Set `LIVE_PROCESSING_APPROVED=true` after confirming that your provider accounts may process the supplied data. Leave billing approval off for the default free routes.
+2. Run `docker compose up`. Watch the `ingest` logs while the index builds. The API returns `503 index_building` while Qdrant awaits publication. Check [health](http://localhost:8000/healthz) and [readiness](http://localhost:8000/readyz).
+3. Open [Swagger UI](http://localhost:8000/docs). Under **POST /v1/plan**, select **Try it out**, paste the request below, and select **Execute**. No frontend is required.
 
 ```json
 {
-  "scenario": "A broker enables retail Python strategies.",
-  "max_cost_usd": 0.10
+  "scenario": "A stockbroker wants to let its retail clients run their own Python strategies through its trading API. What must it do?"
 }
 ```
 
-The configured mock provider returns a schema-valid response similar to this observed example. Latency can vary by machine:
+Recorded live responses, when available, are linked in [assignment examples](examples/README.md). The API returns `plan`, `not_allowed`, `open_questions` and `usage`, with citations containing the document, physical page and quoted passage.
 
-```json
-{
-  "plan": [],
-  "not_allowed": [],
-  "open_questions": [
-    {
-      "question": "What regulatory requirements apply to this scenario?",
-      "why_unclear": "The retrieved evidence did not establish a verified answer for this scenario."
-    }
-  ],
-  "usage": {
-    "cost_usd": 0.0,
-    "input_tokens": 600,
-    "output_tokens": 360,
-    "latency_ms": 4312.143,
-    "models": [
-      {"step": "analyzer", "model": "nubra-mock"},
-      {"step": "planner", "model": "nubra-mock"},
-      {"step": "verifier", "model": "nubra-mock"}
-    ]
-  }
-}
-```
+For infrastructure-only testing, run `$env:PLAN_MODE="mock"; docker compose up` in PowerShell or `PLAN_MODE=mock docker compose up` in Bash. Mock responses carry `X-Nubra-Mode: mock` and are synthetic.
 
-The empty plan and open question are expected for this mock fixture. This is **infrastructure-only mock output**, not a regulatory answer or a model-quality measurement. Use live mode below only when you have permission to send the scenario and retrieved public excerpts to the selected provider.
+## Configure models and keys
 
-## Live inference with your own provider keys
-
-Live mode is opt-in. It requires a model registry, a pipeline that routes all four stages (`analyzer`, `planner`, `verifier`, `judge`) to IDs in that registry, and the credentials named by each model's `api_key_env`. Copy the provider's actual model ID, endpoint, quota, and published token prices. Do not use zero prices unless the selected route is genuinely free. The service checks credentials at startup; a missing credential makes that model unavailable.
+The default registry is `config/models.yaml` and the default pipeline is `config/pipeline.yaml`. The service uses the versioned configuration in `config/selected.yaml` when present. Check [the measured selection](reports/final_results.md) for its quality-bar status. Routes and output caps are configurable. To switch configurations, set `MODEL_REGISTRY_PATH` and `MODEL_PIPELINE_PATH`, and point `MODEL_SELECTED_PATH` at your own selection or a nonexistent file to use the configured defaults.
 
 Create local files under `config/`, for example `config/models.local.yaml` and `config/pipeline.local.yaml`. The configuration files are mounted read-only into Compose, so edit them on the host. A valid Groq registry entry using the model already present in `config/models-full-context.yaml` looks like this:
 
@@ -128,7 +69,7 @@ Replace the credential line with the variable referenced by your registry. Keep 
 Check the model registry without making provider calls, then recreate the API so it loads the updated environment and YAML:
 
 ```console
-uv run --env-file .env python -m planner.cli models check
+uv run --env-file .env python -m planner.cli models check --registry config/models.local.yaml --pipeline config/pipeline.local.yaml
 docker compose up -d --force-recreate api
 ```
 
@@ -143,8 +84,6 @@ To verify a live credential, use the explicit one-model probe only after confirm
 | `429 rate_limited` | Check the provider's current account quota and the registry's local RPM/TPM limits. Wait for the rolling window or set conservative limits that match the account. |
 | `402 budget_exceeded` | Check `GET /v1/usage`, `MAX_COST_PER_REQUEST_USD`, `TOTAL_BUDGET_USD`, and configured token prices. Do not reset the Redis ledger to bypass a spend limit. |
 | `503` readiness/dependency error | Run `docker compose ps` and `docker compose logs --tail=100 api redis qdrant ingest`. Check that Redis and Qdrant are running, ingestion completed, and the required index and local model cache exist. |
-
-Docker Compose starts the API, Redis, Qdrant, and one-shot index bootstrap. Default `PLAN_MODE=disabled` intentionally returns HTTP 503 with `planning_disabled` from `POST /v1/plan`; successful mock mode is a separate explicit setup. Swagger UI at [http://localhost:8000/docs](http://localhost:8000/docs) is the supported interactive interface; no custom frontend is required.
 
 ## Problem
 
@@ -256,15 +195,22 @@ Run the mock evaluation on the configured Redis/Qdrant network:
 python -m planner.evaluation --mock --eval eval/scenarios.jsonl --run-id demo-eval --output data/processed/demo-eval
 ```
 
+For controlled real scoring, run the retrieval collection and the fixed judge in Docker with the `scripts/`, `eval/`, and `data/processed/` directories mounted, and the existing Redis and Qdrant services running. The scoring step requires explicit approval for the fixed Groq judge to process gold and the rubric. The answer-producing step receives only scenario text and supplied evidence.
+
+```console
+python -m scripts.rag_final_evaluation --planner flashlite --version v2
+python -m scripts.rag_saved_judge --provider-json-mode --folder flashlite-v2
+```
+
 Run optimizer-lite with the assignment command:
 
 ```console
 uv run optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 ```
 
-To compare previously judged retrieval runs offline using notional list prices, add `--saved-rag` to the assignment command. The report is written to `reports/optimize.csv`. The two optional post-hoc demos use `--saved-rag --demo` with `--min-quality 0.45` or `0.60`. They write separate demo files and leave the 0.80 production gate in place.
+The exact command reuses the saved controlled evaluations when they are available locally. It writes `reports/optimize.csv`. If none passes all gates, it publishes the strongest complete configuration with `quality_bar_met: false` and returns exit status 2. Prompt version is part of the candidate identity. Use `--live --config <optimizer-config> --registry <model-registry> --pipeline <pipeline>` for a new search with your own models. The `--saved-rag --demo` thresholds are separate demonstrations under the 0.80 bar.
 
-For deterministic optimizer plumbing tests, use `--mock` with a fresh run ID and output directory. The optimizer writes a trial report for attempted candidates and publishes `config/selected.yaml` only when a fully evaluated configuration meets all gates. Retrieval recall and evidence-coverage diagnostics are not assignment submission gates.
+For deterministic optimizer plumbing tests, use `--mock` with a fresh run ID and output directory. Synthetic trial rows are stored in `reports/optimize_mock.csv`. Retrieval recall and evidence-coverage diagnostics are not assignment submission gates.
 
 ## Concurrency, rate limits, and budgets
 

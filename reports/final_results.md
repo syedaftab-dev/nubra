@@ -4,7 +4,8 @@ Gold went only to the fixed Groq GPT-OSS 120B judge. Retrieval collection ran wi
 
 Authorized retries recovered S09, S10, S11, S12 among archived failures.
 
-Fixed Groq judge: key1 31 scored v1 cases, 119,399 used or conservatively reserved tokens; key2 0 scored v1 cases, 103 used or conservatively reserved tokens. A case can use both keys. Token totals include agreement and the successful synthetic key2 probe (103 tokens).
+Fixed Groq judge: key1 31 scored cases, 119,399 used or conservatively reserved tokens; key2 0 scored cases, 202 used or conservatively reserved tokens. A case can use both keys. Totals include agreement and synthetic probes.
+Key2 quota probe returned HTTP 200 with 999 daily requests and 7887 minute tokens remaining. Daily-token independence was unconfirmed; the shared guard remains active.
 Cross-key agreement: 0/3 completed. No agreement measurements yet.
 Groq rejected 4 native strict-schema packets with HTTP 400. The single format recovery used Groq JSON mode with the same exact local ID checks and unchanged rubric. The rejected records are preserved.
 
@@ -14,50 +15,54 @@ Groq rejected 4 native strict-schema packets with HTTP 400. The single format re
 - **gemini38 v1 PARTIAL**. 20/22 verified answers saved, 9/22 scored. Serving tokens 388,716 input / 40,869 output. Groq judge tokens 50,768 input / 5,497 output. Mean serving list-price estimate USD 0.017893 per saved answer.
   KP 0.847, GC 0.569, ST 0.380, Q 0.698. Hallucination 11%→0% (4/38→0/36). End-to-end serving p50/p95 179.2s/294.3s. Provider calls p50/p95 63.2s/114.7s, excluding quota waits.
   Missed key-point cause estimates: judge mismatch 4, planner omitted 2, evidence not in context 1.
+- **flashlite v2 PARTIAL**. 4/22 verified answers saved, 0/22 scored. Serving tokens 61,455 input / 4,469 output. Groq judge tokens 0 input / 0 output. Mean serving list-price estimate USD 0.007402 per saved answer.
+- **gemini38 v2 PARTIAL**. 0/22 verified answers saved, 0/22 scored. Serving tokens 0 input / 0 output. Groq judge tokens 0 input / 0 output.
 - The judge paused at gemini38 S09 under the rolling quota guard. Next local quota release estimate: 12 Dec 22:54 IST.
 
 Gemini 3.8 recorded 29 new attempted dispatches (29 reservations), after four previously reported requests. Case-completion quota windows (Pacific date): 2026-12-11: 9, 2026-12-12: 20. Completed verified IDs: S01, S02, S03, S04, S05, S06, S07, S08, S09, S10, S11, S12, S15, S16, S17, S18, S19, S20, S21, S22.
 Hallucination is measured before and after verifier/repair processing using the unchanged scorer. Cause labels use saved context anchors and citation issues; they are diagnostic estimates.
 
-| Case | Flash-Lite: KP/GC/ST/Q; hallucination; key; misses | Gemini 3.8: KP/GC/ST/Q; hallucination; key; misses |
-|---|---|---|
-| S01 | 0.143/0.000/0.250/0.136; 0%→0%; key1; context 2, planner 4 | 0.286/0.286/0.250/0.279; 0%→0%; key1; context 1, judge 2, planner 2 |
-| S02 | 0.000/0.000/0.000/0.000; 0%→0%; key1; context 3, planner 3 | 1.000/0.500/0.333/0.767; 17%→0%; key1 |
-| S03 | 0.000/0.000/0.333/0.067; 100%→100%; key1; context 1, judge 1, planner 1 | 1.000/0.333/0.333/0.733; 20%→0%; key1 |
-| S04 | 1.000/0.000/0.333/0.667; 0%→0%; key1 | 1.000/0.500/0.333/0.767; 0%→0%; key1 |
-| S05 | 1.000/1.000/1.000/1.000; 0%→0%; key1 | 1.000/1.000/0.333/0.867; 0%→0%; key1 |
-| S06 | 0.333/0.000/0.000/0.200; 0%→0%; key1; planner 2 | 1.000/0.667/0.333/0.800; 17%→0%; key1 |
-| S07 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 1, planner 1 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 2 |
-| S08 | 0.500/0.500/0.500/0.500; 0%→0%; key1; judge 1 | 1.000/1.000/0.500/0.900; 0%→0%; key1 |
-| S09 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | pending_quota (local rolling 24h token ceiling) |
-| S10 | 0.500/0.500/0.500/0.500; 0%→0%; key1; planner 1 | answer saved; judge pending |
-| S11 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | answer saved; judge pending |
-| S12 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | answer saved; judge pending |
-| S13 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | plan_failed (repair: provider_error, HTTP 503) |
-| S14 | 0.500/0.500/0.667/0.533; 50%→0%; key1; judge 1 | plan_failed (rate_limited, Gemini daily cap) |
-| S15 | 0.500/0.000/0.750/0.450; 100%→100%; key1; judge 1 | 1.000/0.500/1.000/0.900; 50%→0%; key1 |
-| S16 | 0.500/0.250/0.667/0.483; 0%→0%; key1; context 1, judge 1 | pending_quota (local rolling 24h token ceiling) |
-| S17 | 0.500/0.000/0.667/0.433; 50%→50%; key1; judge 1 | answer saved; judge pending |
-| S18 | 0.000/0.000/0.250/0.050; 100%→—; key1; planner 2 | answer saved; judge pending |
-| S19 | 1.000/0.000/0.500/0.700; 0%→0%; key1 | answer saved; judge pending |
-| S20 | 0.500/0.500/0.250/0.450; 50%→0%; key1; planner 1 | answer saved; judge pending |
-| S21 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | answer saved; judge pending |
-| S22 | 1.000/—/1.000/1.000; —→—; key1 | answer saved; judge pending |
+Per case: KP/GC/ST/Q, hallucination before→after, judge key and missed-point causes.
+| Case | Flash-Lite v1 | Gemini 3.8 v1 | Flash-Lite v2 | Gemini 3.8 v2 targeted |
+|---|---|---|---|---|
+| S01 | 0.143/0.000/0.250/0.136; 0%→0%; key1; context 2, planner 4 | 0.286/0.286/0.250/0.279; 0%→0%; key1; context 1, judge 2, planner 2 | not attempted | not attempted |
+| S02 | 0.000/0.000/0.000/0.000; 0%→0%; key1; context 3, planner 3 | 1.000/0.500/0.333/0.767; 17%→0%; key1 | answer saved; judge pending | not attempted |
+| S03 | 0.000/0.000/0.333/0.067; 100%→100%; key1; context 1, judge 1, planner 1 | 1.000/0.333/0.333/0.733; 20%→0%; key1 | not attempted | not attempted |
+| S04 | 1.000/0.000/0.333/0.667; 0%→0%; key1 | 1.000/0.500/0.333/0.767; 0%→0%; key1 | answer saved; judge pending | not attempted |
+| S05 | 1.000/1.000/1.000/1.000; 0%→0%; key1 | 1.000/1.000/0.333/0.867; 0%→0%; key1 | not attempted | not attempted |
+| S06 | 0.333/0.000/0.000/0.200; 0%→0%; key1; planner 2 | 1.000/0.667/0.333/0.800; 17%→0%; key1 | answer saved; judge pending | not attempted |
+| S07 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 1, planner 1 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 2 | answer saved; judge pending | not attempted |
+| S08 | 0.500/0.500/0.500/0.500; 0%→0%; key1; judge 1 | 1.000/1.000/0.500/0.900; 0%→0%; key1 | not attempted | not attempted |
+| S09 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | pending_quota (local rolling 24h token ceiling) | not attempted | not attempted |
+| S10 | 0.500/0.500/0.500/0.500; 0%→0%; key1; planner 1 | answer saved; judge pending | not attempted | not attempted |
+| S11 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | answer saved; judge pending | not attempted | not attempted |
+| S12 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | answer saved; judge pending | not attempted | not attempted |
+| S13 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | plan_failed (repair: provider_error, HTTP 503) | not attempted | not attempted |
+| S14 | 0.500/0.500/0.667/0.533; 50%→0%; key1; judge 1 | plan_failed (rate_limited, Gemini daily cap) | not attempted | not attempted |
+| S15 | 0.500/0.000/0.750/0.450; 100%→100%; key1; judge 1 | 1.000/0.500/1.000/0.900; 50%→0%; key1 | not attempted | not attempted |
+| S16 | 0.500/0.250/0.667/0.483; 0%→0%; key1; context 1, judge 1 | pending_quota (local rolling 24h token ceiling) | not attempted | not attempted |
+| S17 | 0.500/0.000/0.667/0.433; 50%→50%; key1; judge 1 | answer saved; judge pending | not attempted | not attempted |
+| S18 | 0.000/0.000/0.250/0.050; 100%→—; key1; planner 2 | answer saved; judge pending | not attempted | not attempted |
+| S19 | 1.000/0.000/0.500/0.700; 0%→0%; key1 | answer saved; judge pending | not attempted | not attempted |
+| S20 | 0.500/0.500/0.250/0.450; 50%→0%; key1; planner 1 | answer saved; judge pending | not attempted | not attempted |
+| S21 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | answer saved; judge pending | not attempted | not attempted |
+| S22 | 1.000/—/1.000/1.000; —→—; key1 | answer saved; judge pending | not attempted | not attempted |
 
 ## Selection
 
-Saved-results optimizer returned **infeasible**. Total notional search expenditure USD 1.16293770, budget USD 5, provider calls during selection 0.
-Selected combination: none. Complete 22-case results and all quality, schema, and hallucination gates are required. See [optimizer table](optimize.csv).
+Saved-results optimizer returned **fallback_selected**. Total notional search expenditure USD 1.18733570, budget USD 5, provider calls during selection 0.
+Selected combination: flashlite. Quality and hallucination gates met: False. A fallback is a measured complete configuration below one or more gates. [Optimizer table](optimize.csv).
 
 Demo: bars chosen after seeing results; below the 0.80 target. Other gates remain unchanged.
 
 | Comparison | Model | Q | Hallucination | USD/answer |
 |---|---|---:|---:|---:|
 | Before (strongest complete) | gemini-3.5-flash-lite | 0.493 | 9.7% | 0.008824 |
+| After (service selection) | gemini-3.5-flash-lite | 0.493 | 9.7% | 0.008824 |
 | After demo 0.45 | No qualifying selection | N/A | N/A | N/A |
 | After demo 0.60 | No qualifying selection | N/A | N/A | N/A |
 
-v2 targeted re-run: not evaluated. The saved-answer diagnosis found planner-authored extras dominated; existing placeholder suppression remains in place. See [item provenance](extra_item_diagnosis.md), [ST diagnosis](st_diagnosis.md), and [demo optimizer trials](optimize_demo.csv).
+Gemini 3.8 v2 is a targeted run and is excluded from selection. See [Flash-Lite prompt pilot](v2_pilot.md), [v1 item provenance](extra_item_diagnosis.md), and [demo optimizer trials](optimize_demo.csv).
 
 Serving cost uses dated list prices and recorded usage, excluding judging. Unreported reasoning may increase this estimate. Unknown attempt usage uses the reserved amount. Actual free-route cost recorded by the gateway was USD 0.
 
@@ -86,4 +91,4 @@ Seed 42 sampled 15 affirmative claims from live retrieval answers. Displayed quo
 | flashlite S19 | Maintain records of interactions for institutional investor clients to support potential client grievances. | “Hence, RAs/research entities shall ensure compliance with the provision for maintenance of…” (doc_15 p97) | supported |
 | flashlite S02 | Route all algorithmic orders through broker servers located in India with proper systems and… | “The Algorithmic orders are routed through broker servers located in India.” (doc_11 p39) | supported |
 
-Missing or failed judgments remain outside the averages. The local case files retain the full drafts, answers, usage, and any judge errors.
+Missing or failed judgments remain outside the averages. See [per-case usage, cost and latency](evaluation_cases.csv).

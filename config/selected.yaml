@@ -1,0 +1,11 @@
+quality_bar_met: false
+measured_quality: 0.49253246753246754
+quality_bar: 0.8
+reason: No combination passed all gates; highest measured quality on the complete
+  split
+stages:
+  analyzer: gemini-rag-lite
+  planner: gemini-rag-lite
+  verifier: gemini-rag-lite
+  judge: groq-rag-judge
+planner_prompt_version: v1
