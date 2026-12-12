@@ -53,6 +53,7 @@ class Gap:
     question: str
     evidence_ids: tuple[str, ...]
     explicit: bool
+    why_unclear: str | None = None
 
 
 class ClaimVerdict(DraftModel):
@@ -94,7 +95,7 @@ async def probe_gaps(
         ids = tuple(cite.evidence_id for cite in validated.citations) if validated else ()
         requests.append(
             (
-                Gap(key, question.element_ids, question.question, ids, True),
+                Gap(key, question.element_ids, question.question, ids, True, question.why_unclear),
                 " ".join(question.question.split())[:110],
             )
         )
@@ -151,6 +152,7 @@ async def probe_gaps(
                         gap.question,
                         tuple(dict.fromkeys((*gap.evidence_ids, *cache[query]))),
                         gap.explicit,
+                        gap.why_unclear,
                     )
                 )
     except TimeoutError as error:

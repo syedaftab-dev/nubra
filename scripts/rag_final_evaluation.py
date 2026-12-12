@@ -6,6 +6,7 @@ import json
 import re
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 
@@ -27,7 +28,8 @@ from planner.verification import evidence_record
 from scripts.full_context_demo import save
 
 ROOT = Path("data/processed/rag-final/saved")
-CUTOFF = datetime(2026, 12, 13, 6, 30, tzinfo=UTC)
+CUTOFF = datetime(2026, 12, 13, 10, 30, tzinfo=UTC)
+GEMINI_RESET = datetime(2026, 12, 13, 8, tzinfo=UTC)
 AS_OF_PATH = Path("eval/scenarios.jsonl")
 GROQ_HOST = "https://api.groq.com/openai/v1"
 GROQ_MODEL = "openai/gpt-oss-120b"
@@ -100,6 +102,9 @@ async def collect(
     *,
     retry_connections=False,
     retry_provider=False,
+    retry_after_reset=False,
+    quota_cap=20,
+    config_fingerprint="",
 ):
     gateway = runtime.gateway
     gateway._retries = 0
@@ -134,7 +139,7 @@ async def collect(
 
     async def run_attempt(request, prepared, schema):
         nonlocal daily_limited, last_planner, planned_before
-        max_attempts = 1 if retry_connections or retry_provider else 3
+        max_attempts = 1 if retry_connections or retry_provider or retry_after_reset else 3
         for retry in range(max_attempts):
             if time_left() <= 0:
                 raise GatewayError("deadline_exceeded")
@@ -151,7 +156,7 @@ async def collect(
                     "2026-12-12": 15 if retry_provider else 9 if retry_connections else 0,
                 }.get(day, 0)
                 if not await redis.eval(
-                    _RESERVE, 1, f"nubra:rag:saved:gemini38:{day}", 1, 20, prior
+                    _RESERVE, 1, f"nubra:rag:saved:gemini38:{day}", 1, quota_cap, prior
                 ):
                     daily_limited = True
                     raise GatewayError("rate_limited")
@@ -183,7 +188,11 @@ async def collect(
         ):
             raise GatewayError("invalid_request")
         update = {"single_attempt": True}
-        if schema is not None and request.stage in {"planner", "repair", "verifier"}:
+        if (
+            schema is not None
+            and request.response_format is None
+            and request.stage in {"planner", "repair", "verifier"}
+        ):
             wire_schema = (
                 _gemini_output_schema(schema)
                 if request.stage == "verifier"
@@ -201,7 +210,14 @@ async def collect(
     for case_id, scenario in scenarios.items():
         target = folder / f"{case_id}-result.json"
         row = json.loads(target.read_text(encoding="utf-8")) if target.exists() else None
-        if retry_connections or retry_provider:
+        if retry_after_reset:
+            original = folder / f"{case_id}-reset-original.json"
+            if not row or row["schema_valid"] or original.exists():
+                continue
+            with original.open("x", encoding="utf-8") as stream:
+                json.dump(row, stream, ensure_ascii=False)
+            row = None
+        elif retry_connections or retry_provider:
             kind = "provider" if retry_provider else "connection"
             original = folder / f"{case_id}-{kind}-original.json"
             if not row or row.get("error") != f"{kind}_error" or original.exists():
@@ -225,7 +241,13 @@ async def collect(
                 "deadline": started + remaining,
                 "optimization": True,
             }
-            row = {"id": case_id, "planner": planner, "schema_valid": False}
+            row = {
+                "id": case_id,
+                "planner": folder.name,
+                "prompt_version": gateway.pipeline.planner_prompt_version,
+                "config_fingerprint": config_fingerprint,
+                "schema_valid": False,
+            }
             try:
                 async with asyncio.timeout(remaining):
                     async for update in runtime.graph.astream(
@@ -271,8 +293,25 @@ async def collect(
             break
 
 
-async def main(planner: str, *, retry_connections: bool = False, retry_provider: bool = False):
-    folder = ROOT / planner
+async def main(
+    planner: str,
+    *,
+    retry_connections=False,
+    retry_provider=False,
+    retry_after_reset=False,
+    version="v1",
+    case_ids=(),
+    target_v1_failures=False,
+):
+    if retry_after_reset and (planner != "gemini38" or version != "v1"):
+        raise ValueError("The reset retry applies to Gemini 3.8 v1")
+    if (
+        planner == "gemini38"
+        and (retry_after_reset or version == "v2")
+        and datetime.now(UTC) < GEMINI_RESET
+    ):
+        raise ValueError("The authorized Gemini 3.8 reset has not occurred")
+    folder = ROOT / (planner if version == "v1" else f"{planner}-v2")
     folder.mkdir(parents=True, exist_ok=True)
     rows = [
         json.loads(line) for line in AS_OF_PATH.read_text(encoding="utf-8").splitlines() if line
@@ -280,6 +319,26 @@ async def main(planner: str, *, retry_connections: bool = False, retry_provider:
     scenarios = {row["id"]: row["scenario"] for row in sorted(rows, key=lambda row: row["id"])}
     if list(scenarios) != [f"S{i:02}" for i in range(1, 23)]:
         raise ValueError("Expected the frozen scenario IDs")
+    if retry_after_reset:
+        case_ids = ("S13", "S14")
+    if target_v1_failures:
+        if planner != "gemini38" or version != "v2":
+            raise ValueError("Lowest-ST targeting is only for the partial Gemini 3.8 v2 run")
+        rows_by_st = (
+            json.loads(path.read_text(encoding="utf-8"))
+            for path in (ROOT / "gemini38").glob("S*-judged.json")
+        )
+        case_ids = tuple(
+            row["id"]
+            for row in sorted(
+                (row for row in rows_by_st if row["status"] == "judged" and row["st"] < 1),
+                key=lambda row: (row["st"], row["id"]),
+            )
+        )
+        if not case_ids:
+            return
+    if case_ids:
+        scenarios = {case_id: scenarios[case_id] for case_id in dict.fromkeys(case_ids)}
     if retry_connections or retry_provider:
         if planner != "gemini38":
             raise ValueError("Only the specified Gemini 3.8 connection failures are authorized")
@@ -307,6 +366,16 @@ async def main(planner: str, *, retry_connections: bool = False, retry_provider:
         runtime = build_live_runtime(
             settings, qdrant, budget, RedisRateLimiter(redis, namespace="rag-final")
         )
+        runtime.gateway.pipeline = runtime.gateway.pipeline.model_copy(
+            update={"planner_prompt_version": version}
+        )
+        fingerprint = sha256(runtime.gateway.pipeline.model_dump_json().encode())
+        for path in (
+            settings.model_registry_path,
+            Path("planner/planning.py"),
+            Path("planner/completion.py"),
+        ):
+            fingerprint.update(path.read_bytes())
         await collect(
             runtime,
             settings,
@@ -316,6 +385,9 @@ async def main(planner: str, *, retry_connections: bool = False, retry_provider:
             scenarios,
             retry_connections=retry_connections,
             retry_provider=retry_provider,
+            retry_after_reset=retry_after_reset,
+            quota_cap=17 if version == "v2" and planner == "gemini38" else 20,
+            config_fingerprint=fingerprint.hexdigest(),
         )
     finally:
         if runtime:
@@ -329,11 +401,19 @@ if __name__ == "__main__":
     parser.add_argument("--planner", required=True, choices=("flashlite", "gemini38"))
     parser.add_argument("--retry-connections", action="store_true")
     parser.add_argument("--retry-provider", action="store_true")
+    parser.add_argument("--retry-after-reset", action="store_true")
+    parser.add_argument("--version", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--case", action="append", default=[])
+    parser.add_argument("--target-v1-failures", action="store_true")
     args = parser.parse_args()
     asyncio.run(
         main(
             args.planner,
             retry_connections=args.retry_connections,
             retry_provider=args.retry_provider,
+            retry_after_reset=args.retry_after_reset,
+            version=args.version,
+            case_ids=args.case,
+            target_v1_failures=args.target_v1_failures,
         )
     )

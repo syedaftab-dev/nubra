@@ -227,11 +227,61 @@ async def test_reversed_meaning_and_partial_alternative_are_removed_after_one_re
         return response(data, "unsupported")
 
     async with mock_gateway(provider, context_window=32768) as gateway:
+        gateway.pipeline = gateway.pipeline.model_copy(update={"planner_prompt_version": "v1"})
         result = await verify_and_repair(request, resolved, initial, gateway, review, retriever)
     assert calls == 3
     assert not result.plan and not result.not_allowed
     assert result.open_questions[0].kind == "insufficient_evidence"
     assert result.open_questions[0].element_ids == ("e1",)
+
+
+@pytest.mark.asyncio
+async def test_v2_retains_supported_prohibition_and_specific_open_question():
+    live = chunk("live", "old", 1)
+    request = state(live)
+    review = resolver()
+    resolved = await review.resolve(request, AsyncMock(spec=Retriever), as_of=AS_OF)
+    retriever = AsyncMock(spec=Retriever)
+    retriever.search.return_value = []
+    initial = draft(
+        prohibitions=[
+            {
+                "what": "Submit the restricted fixture order.",
+                "alternative": "Use the proposed fixture exemption.",
+                "element_ids": ["e1"],
+                "citations": [{"evidence_id": "live", "quote": QUOTE}],
+            }
+        ],
+        questions=[
+            {
+                "question": "Does the exemption apply to orders placed before approval?",
+                "why_unclear": "The passages omit the effective date of this exemption.",
+                "element_ids": ["e1"],
+            }
+        ],
+    )
+
+    def provider(wire):
+        return mock_reply(
+            {
+                "claims": [
+                    {"id": "n1:prohibition", "verdict": "supported", "reason": "Anchored."},
+                    {"id": "n1:alternative", "verdict": "unsupported", "reason": "No exemption."},
+                ],
+                "gaps": [{"id": "q1", "verdict": "insufficient_evidence"}],
+            }
+        )
+
+    async with mock_gateway(provider, context_window=32768) as gateway:
+        result = await verify_and_repair(request, resolved, initial, gateway, review, retriever)
+    assert result.not_allowed[0].what == initial.not_allowed[0].what
+    assert result.not_allowed[0].citations[0].quote == QUOTE
+    assert "No compliant alternative" in result.not_allowed[0].alternative
+    assert result.open_questions[0].why_unclear == initial.open_questions[0].why_unclear
+    assert "compliant alternative" in result.open_questions[1].question
+    assert all(
+        not row.question.startswith("What requirements apply") for row in result.open_questions
+    )
 
 
 @pytest.mark.asyncio

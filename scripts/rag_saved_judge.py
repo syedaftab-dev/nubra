@@ -277,8 +277,7 @@ def use_gpt_oss_tokenizer(gateway, path=TOKENIZER_PATH):
 
 def saved_judge_tokens():
     total = Counter()
-    probe = ROOT / "key2-probe.json"
-    if probe.exists():
+    for probe in ROOT.glob("key2-*probe.json"):
         record = json.loads(probe.read_text(encoding="utf-8"))
         if record.get("passed"):
             total["key2"] += record["input_tokens"] + record["output_tokens"]
@@ -579,6 +578,8 @@ async def run_folder(judge, settings, cases, name):
                 "cost_usd",
             )
         }
+        row["prompt_version"] = plan.get("prompt_version", "v1")
+        row["config_fingerprint"] = plan.get("config_fingerprint")
         row.update(
             gc_applicable=any(p.acceptable_citations for p in case.key_points), judge_cost_usd=0
         )
@@ -690,7 +691,53 @@ async def run_agreement(harness, settings, cases):
     return not any(row["status"] == "pending_quota" for row in results)
 
 
-async def main(*, provider_json_mode=False, agreement=False):
+async def probe_key2_headers(harness, settings):
+    path = ROOT / "key2-header-probe.json"
+    if path.is_file():
+        print(path.read_text(encoding="utf-8"), flush=True)
+        return
+    allowed = {
+        "retry-after",
+        "x-ratelimit-limit-requests",
+        "x-ratelimit-remaining-requests",
+        "x-ratelimit-reset-requests",
+        "x-ratelimit-limit-tokens",
+        "x-ratelimit-remaining-tokens",
+        "x-ratelimit-reset-tokens",
+    }
+    captured = {}
+
+    async def capture(response):
+        captured.update(
+            status=response.status_code,
+            headers={
+                name: response.headers[name] for name in sorted(allowed) if name in response.headers
+            },
+        )
+
+    harness.gateway._client.event_hooks["response"].append(capture)
+    harness.forced_key = "key2"
+    ctx = RequestContext(RequestBudget(settings.max_cost_per_request_usd))
+    request = harness.gateway.request_for(
+        "judge", messages("Reply with the word OK.", {}), ctx, deadline=monotonic() + 45
+    )
+    request = request.model_copy(update={"single_attempt": True, "max_output_tokens": 32})
+    prepared = harness.gateway._prepare(request, request.model_id)
+    try:
+        result = await harness.dispatch(request, prepared.input_tokens + prepared.output_tokens)
+        captured.update(
+            passed=True, input_tokens=result.input_tokens, output_tokens=result.output_tokens
+        )
+    except (GatewayError, DailyLimited) as exc:
+        captured.update(passed=False, error=getattr(exc, "code", type(exc).__name__))
+    row = {"label": "key2", **captured}
+    save(path, row)
+    print(json.dumps(row), flush=True)
+
+
+async def main(
+    *, provider_json_mode=False, agreement=False, probe=False, folders=(), key_label=None
+):
     if time_left() <= 0:
         return
     settings = Settings.from_env().model_copy(update={"live_billing_approved": False})
@@ -740,13 +787,19 @@ async def main(*, provider_json_mode=False, agreement=False):
             harness = SavedJudge(
                 gateway, redis, provider_json_mode=provider_json_mode, credentials=credentials
             )
+            if key_label:
+                harness.credentials = {key_label: credentials[key_label], **credentials}
+            if probe:
+                await probe_key2_headers(harness, settings)
+                return
 
             async def judge_saved_folders():
                 if agreement:
                     return await run_agreement(harness, settings, cases)
-                return await run_folder(harness, settings, cases, "flashlite") and await run_folder(
-                    harness, settings, cases, "gemini38"
-                )
+                for folder in folders or ("flashlite", "gemini38"):
+                    if not await run_folder(harness, settings, cases, folder):
+                        return False
+                return True
 
             while not await judge_saved_folders():
                 if (
@@ -773,5 +826,21 @@ if __name__ == "__main__":
         help="Enforce the exact output schema locally if Groq rejects its native form",
     )
     parser.add_argument("--agreement", action="store_true")
+    parser.add_argument("--probe-key2-headers", action="store_true")
+    parser.add_argument(
+        "--folder",
+        action="append",
+        choices=("flashlite", "gemini38", "flashlite-v2", "gemini38-v2"),
+        default=[],
+    )
+    parser.add_argument("--key-label", choices=("key1", "key2"))
     args = parser.parse_args()
-    asyncio.run(main(provider_json_mode=args.provider_json_mode, agreement=args.agreement))
+    asyncio.run(
+        main(
+            provider_json_mode=args.provider_json_mode,
+            agreement=args.agreement,
+            probe=args.probe_key2_headers,
+            folders=args.folder,
+            key_label=args.key_label,
+        )
+    )

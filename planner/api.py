@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from http import HTTPStatus
 from os import getpid
 from time import monotonic, perf_counter
@@ -77,6 +77,7 @@ def create_app(
             app.state.infrastructure = infrastructure
             app.state.settings = config
             app.state.budget_store = budgets
+            status = await infrastructure.readiness()
             runtime = None
             if config.plan_mode in {"mock", "live"}:
                 limiter = RedisRateLimiter(redis, namespace=config.rate_limit_namespace)
@@ -89,13 +90,36 @@ def create_app(
                     await runtime.gateway.aclose()
                     raise RuntimeError("Multiple workers require Redis budget and rate accounting.")
                 await stack.enter_async_context(runtime.gateway)
-                try:
-                    async with asyncio.timeout(30):
-                        await runtime.warm_embeddings()
-                except (TimeoutError, RuntimeError, ValueError, OSError) as exc:
-                    log.error("embeddings_unavailable", exception_type=type(exc).__name__)
+
+                async def warm() -> None:
+                    try:
+                        async with asyncio.timeout(30):
+                            await runtime.warm_embeddings()
+                    except (TimeoutError, RuntimeError, ValueError, OSError) as exc:
+                        log.error("embeddings_unavailable", exception_type=type(exc).__name__)
+
+                if status.knowledge_index:
+                    await warm()
+                else:
+
+                    async def await_index() -> None:
+                        log.info("knowledge_index_building")
+                        while not (await infrastructure.readiness()).knowledge_index:
+                            await asyncio.sleep(2)
+                        await warm()
+                        log.info(
+                            "knowledge_index_published", embeddings_ready=runtime.embeddings_ready
+                        )
+
+                    task = asyncio.create_task(await_index())
+
+                    async def stop_warmup() -> None:
+                        task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await task
+
+                    stack.push_async_callback(stop_warmup)
             app.state.plan_runtime = runtime
-            status = await infrastructure.readiness()
             log.info(
                 "startup_probe",
                 mode=config.plan_mode,
@@ -166,8 +190,14 @@ def create_app(
         if not status.qdrant:
             return error_response(503, "qdrant_unavailable", "Qdrant is unavailable.")
         if not status.knowledge_index:
+            if request.app.state.settings.plan_mode == "disabled":
+                return error_response(
+                    503,
+                    "knowledge_index_unavailable",
+                    "The required knowledge index is unavailable.",
+                )
             return error_response(
-                503, "knowledge_index_unavailable", "The required knowledge index is unavailable."
+                503, "index_building", "The knowledge index is building or awaiting publication."
             )
         runtime: PlanRuntime | None = request.app.state.plan_runtime
         budgets: RedisBudgetStore = request.app.state.budget_store
@@ -201,6 +231,12 @@ def create_app(
         if runtime is None:
             return error_response(503, "planning_disabled", "Planning is disabled in this mode.")
         if not runtime.embeddings_ready:
+            if not (await request.app.state.infrastructure.readiness()).knowledge_index:
+                return error_response(
+                    503,
+                    "index_building",
+                    "The knowledge index is building or awaiting publication.",
+                )
             return error_response(
                 503, "embeddings_unavailable", "Local embeddings are unavailable."
             )

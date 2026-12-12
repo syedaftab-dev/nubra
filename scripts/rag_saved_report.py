@@ -141,7 +141,7 @@ def write_item_diagnosis(plans, judged):
         "|---|---|---:|---:|---:|---:|---:|",
     ]
     details = []
-    for model in CONFIGS:
+    for model in ("flashlite", "gemini38"):
         for field, kind in (("not_allowed", "not_allowed"), ("open_questions", "open_question")):
             counts = Counter()
             for cid, judgment in sorted(judged[model].items()):
@@ -189,6 +189,49 @@ def main():
     for name in CONFIGS:
         judged[name] = by_id(ROOT / name, "judge-pending") | by_id(ROOT / name, "judged")
     write_item_diagnosis(plans, judged)
+    case_records = []
+    for name, plan_rows in plans.items():
+        for case_id, plan in plan_rows.items():
+            verdict = judged[name].get(case_id, {})
+            case_records.append(
+                {
+                    "run": name,
+                    "case_id": case_id,
+                    "config_fingerprint": plan.get("config_fingerprint"),
+                    "status": verdict.get(
+                        "status", "pending" if plan["schema_valid"] else "plan_failed"
+                    ),
+                    "error": verdict.get("error", plan.get("error")),
+                    **{
+                        key: verdict.get(key)
+                        for key in (
+                            "kp",
+                            "gc",
+                            "st",
+                            "quality",
+                            "raw_hallucination_rate",
+                            "final_hallucination_rate",
+                            "judge_input_tokens",
+                            "judge_output_tokens",
+                        )
+                    },
+                    "judge_keys": "+".join(verdict.get("judge_keys", ["key1"] if verdict else [])),
+                    "input_tokens": plan["input_tokens"],
+                    "output_tokens": plan["output_tokens"],
+                    "provider_latency_ms": round(
+                        sum(attempt["latency_ms"] for attempt in plan["attempts"]), 3
+                    ),
+                    "end_to_end_latency_ms": plan.get("answer_latency_ms", plan.get("wall_ms")),
+                    "usd_per_answer_list": notional_cost(
+                        plan["attempts"], tariffs, include_judge=False
+                    ),
+                }
+            )
+    if case_records:
+        with Path("reports/evaluation_cases.csv").open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(case_records[0]))
+            writer.writeheader()
+            writer.writerows(case_records)
     optimizer_path = ROOT / "optimization.json"
     optimization = load(optimizer_path) if optimizer_path.exists() else {}
     lines = [
@@ -220,7 +263,7 @@ def main():
             f"{key} {case_counts[key]} scored v1 cases, {key_tokens[key]:,} used or conservatively reserved tokens"
             for key in ("key1", "key2")
         )
-        + ". A case can use both keys. Token totals include agreement and the successful synthetic key2 probe (103 tokens).",
+        + ". A case can use both keys. Totals include agreement and synthetic probes.",
     ]
     agreement = ROOT / "agreement.json"
     agreed = (
@@ -260,9 +303,10 @@ def main():
             if successful_plans
             else None
         )
-        label = "COMPLETE" if len(scored) == 22 else "PARTIAL"
+        label = "COMPLETE" if len(scored) == 22 and name != "gemini38-v2" else "PARTIAL"
+        version = "v2" if name.endswith("-v2") else "v1"
         lines += [
-            f"- **{name} v1 {label}**. {len(successful_plans)}/22 verified answers saved, {len(scored)}/22 scored. Serving tokens {serving_input:,} input / {serving_output:,} output. Groq judge tokens {judge_input:,} input / {judge_output:,} output."
+            f"- **{name.removesuffix('-v2')} {version} {label}**. {len(successful_plans)}/22 verified answers saved, {len(scored)}/22 scored. Serving tokens {serving_input:,} input / {serving_output:,} output. Groq judge tokens {judge_input:,} input / {judge_output:,} output."
         ]
         if cost is not None:
             lines[-1] += f" Mean serving list-price estimate USD {cost:.6f} per saved answer."
@@ -318,8 +362,9 @@ def main():
         + ".",
         "Hallucination is measured before and after verifier/repair processing using the unchanged scorer. Cause labels use saved context anchors and citation issues; they are diagnostic estimates.",
         "",
-        "| Case | Flash-Lite: KP/GC/ST/Q; hallucination; key; misses | Gemini 3.8: KP/GC/ST/Q; hallucination; key; misses |",
-        "|---|---|---|",
+        "Per case: KP/GC/ST/Q, hallucination before→after, judge key and missed-point causes.",
+        "| Case | Flash-Lite v1 | Gemini 3.8 v1 | Flash-Lite v2 | Gemini 3.8 v2 targeted |",
+        "|---|---|---|---|---|",
     ]
     for i in range(1, 23):
         cid = f"S{i:02d}"
@@ -336,7 +381,7 @@ def main():
     if optimization:
         lines += [
             f"Saved-results optimizer returned **{optimization['status']}**. Total notional search expenditure USD {optimization['notional_spend_usd']}, budget USD 5, provider calls during selection 0.",
-            f"Selected combination: {optimization.get('selected') or 'none'}. Complete 22-case results and all quality, schema, and hallucination gates are required. See [optimizer table](optimize.csv).",
+            f"Selected combination: {optimization.get('selected') or 'none'}. Quality and hallucination gates met: {optimization.get('quality_bar_met', False)}. A fallback is a measured complete configuration below one or more gates. [Optimizer table](optimize.csv).",
         ]
     else:
         lines += ["Saved-results optimizer did not complete. See [optimizer table](optimize.csv)."]
@@ -351,7 +396,9 @@ def main():
         (
             r
             for r in csv_rows(Path("reports/optimize.csv"))
-            if r["run_id"].startswith("rag-saved-") and r["case_count"] == "22"
+            if r["run_id"].startswith("rag-saved-")
+            and not r["run_id"].endswith("-v2")
+            and r["case_count"] == "22"
         ),
         key=lambda r: float(r["quality"]),
         default=None,
@@ -366,6 +413,17 @@ def main():
     ]
     for title, row in (
         ("Before (strongest complete)", baseline),
+        (
+            "After (service selection)",
+            next(
+                (
+                    r
+                    for r in csv_rows(Path("reports/optimize.csv"))
+                    if r["run_id"] == "rag-saved-" + (optimization.get("selected") or "")
+                ),
+                None,
+            ),
+        ),
         *(
             (
                 f"After demo {bar}",
@@ -389,7 +447,7 @@ def main():
             lines.append(f"| {title} | No qualifying selection | N/A | N/A | N/A |")
     lines += [
         "",
-        "v2 targeted re-run: not evaluated. The saved-answer diagnosis found planner-authored extras dominated; existing placeholder suppression remains in place. See [item provenance](extra_item_diagnosis.md), [ST diagnosis](st_diagnosis.md), and [demo optimizer trials](optimize_demo.csv).",
+        "Gemini 3.8 v2 is a targeted run and is excluded from selection. See [Flash-Lite prompt pilot](v2_pilot.md), [v1 item provenance](extra_item_diagnosis.md), and [demo optimizer trials](optimize_demo.csv).",
         "",
     ]
     lines += [
@@ -416,7 +474,7 @@ def main():
         ]
     lines += [
         "",
-        "Missing or failed judgments remain outside the averages. The local case files retain the full drafts, answers, usage, and any judge errors.",
+        "Missing or failed judgments remain outside the averages. See [per-case usage, cost and latency](evaluation_cases.csv).",
     ]
     assert len(lines) < 100
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")

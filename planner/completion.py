@@ -1,7 +1,7 @@
 """One bounded repair pass and assembly of a verified internal plan."""
 
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from pydantic import Field
@@ -95,9 +95,14 @@ class VerifiedPlan:
     evidence: dict[str, ResolvedEvidence] = field(default_factory=dict, repr=False)
 
 
-def _supported(items: tuple[CheckedItem, ...], batch: VerificationBatch) -> tuple[CheckedItem, ...]:
+NO_SUPPORTED_ALTERNATIVE = "No compliant alternative was established by the cited evidence."
+
+
+def _supported(
+    items: tuple[CheckedItem, ...], batch: VerificationBatch, *, keep_prohibition: bool = False
+) -> tuple[CheckedItem, ...]:
     verdicts = {row.id: row.verdict for row in batch.claims}
-    return tuple(
+    complete = tuple(
         row
         for row in items
         if (
@@ -111,6 +116,22 @@ def _supported(items: tuple[CheckedItem, ...], batch: VerificationBatch) -> tupl
             == "supported"
         )
     )
+    if not keep_prohibition:
+        return complete
+    return (
+        *complete,
+        *(
+            replace(row, item=row.item.model_copy(update={"alternative": NO_SUPPORTED_ALTERNATIVE}))
+            for row in items
+            if isinstance(row.item, NotAllowedItem)
+            and verdicts.get(f"{row.id}:prohibition") == "supported"
+            and verdicts.get(f"{row.id}:alternative") != "supported"
+        ),
+    )
+
+
+def _version_two(gateway: ModelGateway) -> bool:
+    return getattr(getattr(gateway, "pipeline", None), "planner_prompt_version", "v2") == "v2"
 
 
 @dataclass(frozen=True)
@@ -207,7 +228,9 @@ async def _repair(
                 "as_of": resolved.as_of.isoformat(),
                 "targets": [
                     {
-                        **asdict(gap),
+                        **{
+                            key: value for key, value in asdict(gap).items() if key != "why_unclear"
+                        },
                         "answer_hint": findings[key].answer if key in findings else None,
                     }
                     for key, gap in targets.items()
@@ -259,7 +282,7 @@ async def _repair(
         visible,
         repair_questions=questions,
     )
-    return _supported(changed, recheck)
+    return _supported(changed, recheck, keep_prohibition=_version_two(gateway))
 
 
 async def verify_and_repair(
@@ -276,7 +299,8 @@ async def verify_and_repair(
     )
     gaps, supplied = await probe_gaps(state, resolved, draft, checked, resolver, retriever)
     batch = await verify_batch(state, resolved, gateway, checked.items, gaps, supplied)
-    initial = _supported(checked.items, batch)
+    version_two = _version_two(gateway)
+    initial = _supported(checked.items, batch, keep_prohibition=version_two)
     findings = _gap_findings(gaps, batch, supplied)
     covered = {element_id for row in initial for element_id in row.item.element_ids}
     targets = {
@@ -318,18 +342,35 @@ async def verify_and_repair(
                 )
             )
         else:
+            reason = (
+                "The supplied regulatory corpus did not establish an answer to this question."
+                if state.full_context
+                else "The retrieved evidence did not establish a verified answer for this scenario."
+            )
+            if version_two:
+                reason = gap.why_unclear or (
+                    f"The available passages do not establish the applicable rule for: {gap.question}"
+                )
             questions.append(
                 UnresolvedQuestion(
                     gap.element_ids,
                     gap.question,
-                    (
-                        "The supplied regulatory corpus did not establish an answer to this question."
-                        if state.full_context
-                        else "The retrieved evidence did not establish a verified answer for this scenario."
-                    ),
+                    reason,
                     "insufficient_evidence",
                 )
             )
+    questions.extend(
+        UnresolvedQuestion(
+            row.item.element_ids,
+            f"What compliant alternative is available for the activity described here: {row.item.what}",
+            "The cited passages establish the prohibition and do not support the proposed alternative.",
+            "insufficient_evidence",
+        )
+        for row in final
+        if version_two
+        and isinstance(row.item, NotAllowedItem)
+        and row.item.alternative == NO_SUPPORTED_ALTERNATIVE
+    )
     return VerifiedPlan(
         tuple(
             VerifiedStep(row.item.element_ids, row.item.step, row.item.why, row.citations)

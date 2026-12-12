@@ -293,6 +293,35 @@ class ModelGateway:
         optimization: bool = False,
         fallback: tuple[str, ...] | None = None,
     ) -> tuple[T, LLMResponse]:
+        model = self.registry.models.get(request.model_id)
+        if (
+            request.response_format is None
+            and request.stage in {"planner", "repair", "verifier"}
+            and model is not None
+            and model.base_url == GEMINI_BASE
+            and model.config.model in {"gemini-3.8-flash", "gemini-3.5-flash-lite"}
+        ):
+            from planner.full_context import _gemini_output_schema
+            from planner.planning import _gemini_planner_schema
+
+            legacy_repair = (
+                request.stage == "repair"
+                and self.pipeline is not None
+                and self.pipeline.planner_prompt_version == "v1"
+            )
+            shape = (
+                _gemini_planner_schema()
+                if request.stage == "planner" or legacy_repair
+                else _gemini_output_schema(schema)
+            )
+            request = request.model_copy(
+                update={
+                    "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {"name": f"rag_{request.stage}", "schema": shape},
+                    }
+                }
+            )
         response, result = await self._execute(
             request, schema, optimization=optimization, fallback=fallback
         )

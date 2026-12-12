@@ -77,7 +77,9 @@ def parse_args() -> argparse.Namespace:
     optimize.add_argument("--output", type=Path, default=Path("reports"))
     optimization_mode = optimize.add_mutually_exclusive_group()
     optimization_mode.add_argument("--mock", action="store_true", default=False)
-    optimization_mode.add_argument("--live", dest="mock", action="store_false")
+    optimization_mode.add_argument(
+        "--live", action="store_true", help="Run a new optimizer sweep using the configured models"
+    )
     optimization_mode.add_argument(
         "--saved-rag",
         action="store_true",
@@ -93,9 +95,15 @@ async def run(args: argparse.Namespace) -> dict | list:
     if args.command == "optimize":
         if getattr(args, "demo", False) and not getattr(args, "saved_rag", False):
             raise ValueError("--demo requires --saved-rag")
-        if getattr(args, "saved_rag", False):
-            from planner.saved_optimization import run_saved_optimization
+        from planner.saved_optimization import ROOT, run_saved_optimization
 
+        if getattr(args, "saved_rag", False) or (
+            not getattr(args, "mock", False)
+            and not getattr(args, "live", False)
+            and args.registry is None
+            and args.pipeline is None
+            and any(ROOT.glob("*/S*-judged.json"))
+        ):
             return run_saved_optimization(args)
         from planner.optimizer import run_optimizer
 
@@ -111,7 +119,9 @@ async def run(args: argparse.Namespace) -> dict | list:
             model_ids=args.model_ids,
             output_tokens=args.output_tokens,
         )
-    embeddings = LocalEmbeddings(args.model_cache, download=args.command == "prepare-models")
+    embeddings = LocalEmbeddings(
+        args.model_cache, download=args.command in {"prepare-models", "bootstrap"}
+    )
     if args.command == "prepare-models":
         await asyncio.to_thread(embeddings.passage_batch, ["Local embedding cache verification"])
         return embeddings.identity()
@@ -203,7 +213,9 @@ def main() -> int:
         return 1
     print(json.dumps(result, ensure_ascii=True, indent=2))
     if args.command == "optimize":
-        return {"selected": 0, "infeasible": 2, "interrupted": 130}.get(result["status"], 1)
+        return {"selected": 0, "fallback_selected": 2, "infeasible": 2, "interrupted": 130}.get(
+            result["status"], 1
+        )
     return 0
 
 

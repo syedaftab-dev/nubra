@@ -1,57 +1,75 @@
-# OpenRouter :free catalog routes. Quota values below are local development
-# caps. Account-specific TPM was unavailable. Notional prices use the paid
-# sibling's catalog rates per million tokens. The probe checks the zero-price route.
+# Verified free routes only. Dollar estimates live in rag-notional-prices.yaml.
 models:
-  - &openrouter
-    id: router-liquid
+  - id: gemini-rag-planner
     api: openai
-    base_url: https://openrouter.ai/api/v1
-    api_key_env: OPENROUTER_API_KEY
-    model: liquid/lfm-3-1.7b:free
-    price_per_million_tokens: {input: 0.08, output: 0.20}
-    notional_pricing: true
-    context_window: 262144
-    max_output_tokens: 8192
-    max_tokens_param: max_tokens
-    supports_temperature: true
-    shared_quota_group: openrouter-free
-    limits: {requests_per_minute: 5, tokens_per_minute: 8192, requests_per_day: 12}
-    extra_body:
-      provider:
-        allow_fallbacks: false
-        max_price: {prompt: 0, completion: 0, request: 0}
-  - <<: *openrouter
-    id: router-gemma26
-    model: google/gemma-4-26b-a4b-it:free
-    price_per_million_tokens: {input: 0.0765, output: 0.2295}
-    max_output_tokens: 32768
-  - <<: *openrouter
-    id: router-gemma31
-    model: google/gemma-4-31b-it:free
-    price_per_million_tokens: {input: 0.20, output: 0.40}
-    max_output_tokens: 32768
-  - <<: *openrouter
-    id: router-flint
-    model: recursive/flint-v1.1:free
-    price_per_million_tokens: {input: 0, output: 0}
-    notional_pricing: false
-    max_output_tokens: 235929
-  - <<: *openrouter
-    id: router-ember
-    model: meta/muse-ember-1.1:free
-    price_per_million_tokens: {input: 0, output: 0}
-    notional_pricing: false
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    model: gemini-3.8-flash
     context_window: 1048576
-    max_output_tokens: 524288
-  - id: groq-oss20
-    enabled: false
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 5, tokens_per_minute: 250000, requests_per_day: 20}
+    max_output_tokens: 32768
+    extra_body: {reasoning_effort: medium}
+    max_tokens_param: max_tokens
+  - id: gemini-rag-lite
+    api: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    model: gemini-3.5-flash-lite
+    context_window: 1048576
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 1, tokens_per_minute: 250000}
+    max_output_tokens: 8192
+    extra_body: {reasoning_effort: low}
+    max_tokens_param: max_tokens
+  - id: groq-rag-judge
+    api: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: openai/gpt-oss-120b
+    context_window: 131072
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 8000, requests_per_day: 1000, tokens_per_day: 200000}
+    max_output_tokens: 900
+    extra_body: {reasoning_effort: low}
+    max_tokens_param: max_completion_tokens
+  - id: groq-rag-20b
     api: openai
     base_url: https://api.groq.com/openai/v1
     api_key_env: GROQ_API_KEY
     model: openai/gpt-oss-20b
-    price_per_million_tokens: {input: 0.17, output: 0.36}
     context_window: 131072
-    max_output_tokens: 65536
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 8000, requests_per_day: 1000, tokens_per_day: 200000}
+    max_output_tokens: 900
+    extra_body: {reasoning_effort: low}
     max_tokens_param: max_completion_tokens
-    supports_temperature: false
-    limits: {requests_per_minute: 1, tokens_per_minute: 4096, requests_per_day: 1}
+  # Pending a configured free key and a structured-output probe.
+  # 200,000 TPM is a local ceiling equal to the complete published daily allowance.
+  - id: vaaya-oss120
+    api: openai
+    base_url: https://vaaya.ai/api/llm/v1
+    api_key_env: VAAYA_API_KEY
+    model: openai/gpt-oss-120b:free
+    enabled: false
+    context_window: 131072
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 200000, tokens_per_day: 200000}
+  - id: vaaya-oss20
+    api: openai
+    base_url: https://vaaya.ai/api/llm/v1
+    api_key_env: VAAYA_API_KEY
+    model: openai/gpt-oss-20b:free
+    enabled: false
+    context_window: 131072
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 200000, tokens_per_day: 200000}
+  - id: vaaya-v4-flash
+    api: openai
+    base_url: https://vaaya.ai/api/llm/v1
+    api_key_env: VAAYA_API_KEY
+    model: deepseek/deepseek-v4-flash:free
+    enabled: false
+    context_window: 1000000
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 200000, tokens_per_day: 200000}

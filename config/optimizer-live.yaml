@@ -1,0 +1,7 @@
+reference_strategy: configured
+max_case_cost_usd: 0.25
+cases_per_category: 1
+candidates:
+  analyzer: [gemini-rag-lite]
+  planner: [gemini-rag-lite, gemini-rag-planner]
+  verifier: [gemini-rag-lite]

@@ -17,6 +17,8 @@ ROOT = Path("data/processed/rag-final/saved")
 CONFIGS = {
     "flashlite": "gemini-rag-lite",
     "gemini38": "gemini-rag-planner",
+    "flashlite-v2": "gemini-rag-lite",
+    "gemini38-v2": "gemini-rag-planner",
 }
 PROVIDER_MODELS = {
     "gemini-rag-lite": "gemini-3.5-flash-lite",
@@ -68,7 +70,8 @@ def candidate(name, planner, case_ids, prices, config_fingerprint):
         }
         if model_ids != {planner} or judge_ids != {"openai/gpt-oss-120b"}:
             raise ValueError("Saved attempt models do not match the controlled configuration")
-    complete = len(scored) == len(case_ids) and {row["id"] for row in scored} == case_ids
+    fully_scored = len(scored) == len(case_ids) and {row["id"] for row in scored} == case_ids
+    complete = fully_scored and name != "gemini38-v2"
     metrics = aggregate(scored) if scored else {}
     # Judged records include previous pending usage. Only count pending for cases
     # without a final judged row, and serving attempts are already in plan files.
@@ -94,13 +97,18 @@ def candidate(name, planner, case_ids, prices, config_fingerprint):
     row = {
         "mode": "retrieval",
         "run_id": RUN_PREFIX + name,
-        "phase": "saved_finalist_v1",
+        "phase": "targeted v2" if name == "gemini38-v2" else "full split",
+        "prompt_version": "v2" if name.endswith("-v2") else "v1",
         "analyzer": "gemini-3.5-flash-lite",
         "planner": PROVIDER_MODELS[planner],
         "verifier": "gemini-3.5-flash-lite",
         "judge": "Groq openai/gpt-oss-120b",
-        "status": "completed" if complete else "not evaluated",
-        "trial_error": "" if complete else "Incomplete 22-case judged split",
+        "status": "completed" if complete else "partial" if scored else "not evaluated",
+        "trial_error": ""
+        if complete
+        else "Targeted only"
+        if name == "gemini38-v2"
+        else "Incomplete 22-case judged split",
         "case_count": len(scored),
         "final_completed": len(scored),
         "quality": metrics.get("quality"),
@@ -151,14 +159,29 @@ def run_saved_optimization(args):
         with path.open(encoding="utf-8", newline="") as stream:
             reader = csv.DictReader(stream)
             fields = reader.fieldnames or []
-            rows = [row for row in reader if not row["run_id"].startswith(prefix)]
+            for row in reader:
+                if not row["run_id"].startswith(prefix):
+                    rows.append(row)
+    if not demo:
+        mock = [row for row in rows if "mock" in f"{row.get('mode')} {row.get('run_id')}".lower()]
+        if mock:
+            rows = [row for row in rows if row not in mock]
+            mock_output = io.StringIO()
+            writer = csv.DictWriter(mock_output, fieldnames=fields, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(mock)
+            atomic_text(args.output / "optimize_mock.csv", mock_output.getvalue())
     total = Decimal(0)
     feasible = []
+    full_candidates = []
     trials = []
     for name, planner in CONFIGS.items():
-        digest = hashlib.sha256(b"retrieval\0")
+        version = "v2" if name.endswith("-v2") else "v1"
+        digest = hashlib.sha256(f"retrieval\0{version}".encode())
         path_pipeline = (
-            "pipeline-rag-flashlite.yaml" if name == "flashlite" else "pipeline-rag-free.yaml"
+            "pipeline-rag-flashlite.yaml"
+            if name.startswith("flashlite")
+            else "pipeline-rag-free.yaml"
         )
         for source in (
             args.eval,
@@ -184,6 +207,8 @@ def run_saved_optimization(args):
             row["phase"] = label
             row["demo_bar"] = args.min_quality
         trials.append(row)
+        if complete:
+            full_candidates.append((-metrics["quality"], mean_cost, planner, name))
         if qualifies:
             feasible.append((mean_cost, planner, name))
     funded = total <= args.budget_usd
@@ -193,18 +218,6 @@ def run_saved_optimization(args):
         row["passed"] = row["run_id"][len(prefix) :] in eligible_names
         rows.append(row)
         fields = list(dict.fromkeys([*fields, *row.keys()]))
-    if not demo:
-        rows.append(
-            {
-                "run_id": f"{RUN_PREFIX}v2-targeted",
-                "phase": "v2 targeted re-run",
-                "mode": "retrieval",
-                "status": "not evaluated",
-                "case_count": 0,
-                "passed": False,
-                "reason": "Planner-authored extras dominated; no placeholder fix or v2 calls",
-            }
-        )
     args.output.mkdir(parents=True, exist_ok=True)
     result = io.StringIO()
     writer = csv.DictWriter(result, fieldnames=fields, lineterminator="\n")
@@ -216,28 +229,43 @@ def run_saved_optimization(args):
         if demo
         else (args.selected or Path("config/selected.yaml"))
     )
-    if winner:
+    baseline = min(full_candidates) if full_candidates and funded and not demo else None
+    if winner or baseline:
+        planner = winner[1] if winner else baseline[2]
+        name = winner[2] if winner else baseline[3]
+        details = next(row for row in trials if row["run_id"] == prefix + name)
         selected = SelectedConfig.model_validate(
             {
+                "planner_prompt_version": details["prompt_version"],
+                "quality_bar_met": bool(winner),
+                "measured_quality": details["quality"],
+                "quality_bar": args.min_quality,
+                "reason": "Cheapest fully judged combination through all gates"
+                if winner
+                else "No combination passed all gates; highest measured quality on the complete split",
                 "stages": {
                     "analyzer": "gemini-rag-lite",
-                    "planner": winner[1],
+                    "planner": planner,
                     "verifier": "gemini-rag-lite",
                     "judge": "groq-rag-judge",
-                }
+                },
             }
         )
         header = f"# {label}" + chr(10) if demo else ""
-        atomic_text(selected_path, header + yaml.safe_dump(selected.model_dump(exclude_none=True)))
+        atomic_text(
+            selected_path,
+            header + yaml.safe_dump(selected.model_dump(exclude_none=True), sort_keys=False),
+        )
     elif demo:
         atomic_text(
             selected_path, chr(10).join((f"# {label}", "status: infeasible", "selected: null", ""))
         )
     return {
-        "status": "selected" if winner else "infeasible",
+        "status": "selected" if winner else "fallback_selected" if baseline else "infeasible",
         "source": "saved retrieval judgments",
         "new_model_calls": 0,
-        "selected": winner[2] if winner else None,
+        "selected": winner[2] if winner else baseline[3] if baseline else None,
+        "quality_bar_met": bool(winner),
         "notional_spend_usd": str(total),
         "within_budget": funded,
         "completed": {row["run_id"]: row["case_count"] for row in trials},

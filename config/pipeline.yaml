@@ -1,18 +1,5 @@
-# Verified development baseline. The fixed judge shares the planner model until
-# a separate candidate passes verification. No optimization has selected these IDs.
 stages:
-  analyzer:
-    model: router-flint
-    max_output_tokens: 900
-    fallback: []
-  planner:
-    model: router-flint
-    max_output_tokens: 1800
-    fallback: []
-  verifier:
-    model: router-flint
-    max_output_tokens: 600
-    fallback: []
-  judge:
-    model: router-flint
-    max_output_tokens: 600
+  analyzer: {model: gemini-rag-lite, max_output_tokens: 2048, fallback: []}
+  planner: {model: gemini-rag-lite, max_output_tokens: 8192, fallback: []}
+  verifier: {model: gemini-rag-lite, max_output_tokens: 8192, fallback: []}
+  judge: {model: groq-rag-judge, max_output_tokens: 900, fallback: []}

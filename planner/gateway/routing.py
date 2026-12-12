@@ -149,6 +149,7 @@ class StageRoutes(RegistryModel):
 
 class PipelineConfig(RegistryModel):
     stages: StageRoutes
+    planner_prompt_version: Literal["v1", "v2"] = "v2"
 
     @model_validator(mode="after")
     def validate_stages(self) -> Self:
@@ -173,6 +174,11 @@ class PipelineConfig(RegistryModel):
 class SelectedConfig(RegistryModel):
     stages: dict[StageName, str | None]
     mode: Literal["deterministic_mock"] | None = None
+    planner_prompt_version: Literal["v1", "v2"] | None = None
+    quality_bar_met: bool | None = None
+    measured_quality: float | None = None
+    quality_bar: float | None = None
+    reason: str | None = None
 
 
 def read_selection(path: Path) -> SelectedConfig | None:
@@ -197,6 +203,8 @@ def load_pipeline(
         if stored is not None and stored.mode is None:
             selection = stored
     if selection is not None:
+        if selection.planner_prompt_version is not None:
+            document["planner_prompt_version"] = selection.planner_prompt_version
         for stage, model_id in selection.stages.items():
             if model_id is not None and model_id not in enabled:
                 raise ValueError("selected stage references an invalid or disabled model")
