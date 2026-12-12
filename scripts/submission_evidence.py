@@ -210,6 +210,12 @@ def main():
         outcome += (
             " The rerun also retained a separate step advising the client to contact the broker."
         )
+    s17_claims = judged_s17.get("judgment", {}).get("claims", {})
+    if s17_claims:
+        final_verdicts = [
+            verdict for item, verdict in s17_claims.items() if item.startswith("final:")
+        ]
+        outcome += f" The fixed judge recorded {', '.join(final_verdicts)} for the final cited claim(s) using {'+'.join(judged_s17['judge_keys'])}."
     analysis = (
         "S17 asked about documents, approval timing and the evidence threshold for a second static-IP change. "
         "v1 Flash-Lite presented the request mechanism as a plan step using doc_11 p41. The passage permits contacting "

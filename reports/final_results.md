@@ -4,7 +4,7 @@ Gold went only to the fixed Groq GPT-OSS 120B judge. Retrieval collection ran wi
 
 Authorized retries recovered S09, S10, S11, S12, S13, S14, S21 among archived failures.
 
-Fixed Groq judge: key1 31 scored cases, 119,399 used or conservatively reserved tokens; key2 35 scored cases, 120,237 used or conservatively reserved tokens. Each account has its own 150,000-token rolling quota ledger. A case can use both keys. Totals include agreement and synthetic probes.
+Fixed Groq judge: key1 31 scored cases, 119,399 used or conservatively reserved tokens; key2 35 scored cases, 122,974 used or conservatively reserved tokens. Each account has its own 150,000-token rolling quota ledger. A case can use both keys. Token totals also include the targeted S17 rerun, agreement when available, and synthetic probes.
 Key2 quota probe returned HTTP 200 with 999 daily requests and 7887 minute tokens remaining. Account separation was confirmed by the operator.
 Cross-key agreement: 0/3 completed. No agreement measurements yet.
 Groq rejected 4 native strict-schema packets with HTTP 400. The single format recovery used Groq JSON mode with the same exact local ID checks and unchanged rubric. The rejected records are preserved.
@@ -18,9 +18,9 @@ Groq rejected 4 native strict-schema packets with HTTP 400. The single format re
 - **flashlite v2 COMPLETE**. 22/22 verified answers saved, 22/22 scored. Serving tokens 351,870 input / 24,995 output. Groq judge tokens 57,375 input / 7,777 output. Mean serving list-price estimate USD 0.011474 per saved answer.
   KP 0.605, GC 0.360, ST 0.629, Q 0.567. Hallucination 34%→11% (11/32→3/28). End-to-end serving p50/p95 180.2s/450.1s. Provider calls p50/p95 7.8s/16.1s, excluding quota waits.
   Missed key-point cause estimates: planner omitted 11, judge mismatch 9, evidence not in context 3, binder rejected 1.
-- **gemini38 v2 PARTIAL**. 0/22 verified answers saved, 0/22 scored. Serving tokens 0 input / 0 output. Groq judge tokens 0 input / 0 output.
+- **gemini38 v2 PARTIAL**. 1/22 verified answers saved, 0/22 scored. Serving tokens 17,782 input / 1,936 output. Groq judge tokens 0 input / 0 output. Mean serving list-price estimate USD 0.017427 per saved answer.
 
-Gemini 3.8 recorded 34 new attempted dispatches (v1 recorded 30 reservations), after four previously reported requests. Case-completion quota windows (Pacific date): 2026-12-11 key1: 9, 2026-12-12 key1: 20, 2026-12-12 key2: 3, unknown key1: 2. Completed verified IDs: S01, S02, S03, S04, S05, S06, S07, S08, S09, S10, S11, S12, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22.
+Gemini 3.8 recorded 35 new attempted dispatches (v1 recorded 30 reservations), after four previously reported requests. Case-completion quota windows (Pacific date): 2026-12-11 key1: 9, 2026-12-12 key1: 20, 2026-12-12 key2: 4, unknown key1: 2. Completed verified IDs: S01, S02, S03, S04, S05, S06, S07, S08, S09, S10, S11, S12, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22.
 Hallucination is measured before and after verifier/repair processing using the unchanged scorer. Cause labels use saved context anchors and citation issues; they are diagnostic estimates.
 
 Per case: KP/GC/ST/Q, hallucination before→after, judge key and missed-point causes.
@@ -32,7 +32,7 @@ Per case: KP/GC/ST/Q, hallucination before→after, judge key and missed-point c
 | S04 | 1.000/0.000/0.333/0.667; 0%→0%; key1 | 1.000/0.500/0.333/0.767; 0%→0%; key1 | 1.000/0.000/1.000/0.800; 0%→0%; key2 | not attempted |
 | S05 | 1.000/1.000/1.000/1.000; 0%→0%; key1 | 1.000/1.000/0.333/0.867; 0%→0%; key1 | 1.000/1.000/1.000/1.000; 0%→0%; key2 | not attempted |
 | S06 | 0.333/0.000/0.000/0.200; 0%→0%; key1; planner 2 | 1.000/0.667/0.333/0.800; 17%→0%; key1 | 1.000/1.000/0.333/0.867; 0%→0%; key2 | not attempted |
-| S07 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 1, planner 1 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 2 | 0.667/0.667/0.000/0.533; 0%→0%; key2; planner 1 | not attempted |
+| S07 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 1, planner 1 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 2 | 0.667/0.667/0.000/0.533; 0%→0%; key2; planner 1 | answer saved; judge pending |
 | S08 | 0.500/0.500/0.500/0.500; 0%→0%; key1; judge 1 | 1.000/1.000/0.500/0.900; 0%→0%; key1 | 0.500/0.500/0.500/0.500; 0%→0%; key2; judge 1 | not attempted |
 | S09 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | 0.667/0.667/0.667/0.667; 0%→0%; key2; context 1 | 0.333/0.000/0.667/0.333; 0%→0%; key2; context 1, planner 1 | not attempted |
 | S10 | 0.500/0.500/0.500/0.500; 0%→0%; key1; planner 1 | 1.000/1.000/0.750/0.950; 0%→0%; key2 | 0.500/0.500/0.500/0.500; 0%→0%; key2; planner 1 | not attempted |

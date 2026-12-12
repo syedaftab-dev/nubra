@@ -264,7 +264,7 @@ def main():
             f"{key} {case_counts[key]} scored cases, {key_tokens[key]:,} used or conservatively reserved tokens"
             for key in ("key1", "key2")
         )
-        + ". Each account has its own 150,000-token rolling quota ledger. A case can use both keys. Totals include agreement and synthetic probes.",
+        + ". Each account has its own 150,000-token rolling quota ledger. A case can use both keys. Token totals also include the targeted S17 rerun, agreement when available, and synthetic probes.",
     ]
     probe_path = ROOT / "key2-header-probe.json"
     if probe_path.exists():
