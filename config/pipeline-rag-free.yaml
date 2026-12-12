@@ -1,0 +1,5 @@
+﻿stages:
+  analyzer: {model: gemini-rag-lite, max_output_tokens: 2048, fallback: []}
+  planner: {model: gemini-rag-planner, max_output_tokens: 8192, fallback: []}
+  verifier: {model: gemini-rag-lite, max_output_tokens: 8192, fallback: []}
+  judge: {model: groq-rag-judge, max_output_tokens: 900, fallback: []}

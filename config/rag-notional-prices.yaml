@@ -1,0 +1,11 @@
+﻿# USD per million tokens. Reporting only, never a billing authorization.
+notional_pricing: true
+prices:
+  gemini-rag-planner: {input: 0.75, output: 3.75}
+  gemini-rag-lite: {input: 0.30, output: 2.50}
+  groq-rag-judge: {input: 0.15, output: 0.60}
+  groq-rag-20b: {input: 0.075, output: 0.30}
+  vaaya-oss120: {input: 0.09, output: 0.36}
+  vaaya-oss20: {input: 0.03, output: 0.13}
+  vaaya-v4-flash: {input: 0.09, output: 0.18}
+# NVIDIA's own free hosted route is deprecated. Partner prices are not its tariff.

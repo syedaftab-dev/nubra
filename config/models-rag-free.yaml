@@ -1,0 +1,75 @@
+﻿# Verified free routes only. Dollar estimates live in rag-notional-prices.yaml.
+models:
+  - id: gemini-rag-planner
+    api: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    model: gemini-3.8-flash
+    context_window: 1048576
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 5, tokens_per_minute: 250000, requests_per_day: 20}
+    max_output_tokens: 8192
+    extra_body: {reasoning_effort: high}
+    max_tokens_param: max_tokens
+  - id: gemini-rag-lite
+    api: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    model: gemini-3.5-flash-lite
+    context_window: 1048576
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 1, tokens_per_minute: 250000}
+    max_output_tokens: 8192
+    extra_body: {reasoning_effort: low}
+    max_tokens_param: max_tokens
+  - id: groq-rag-judge
+    api: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: openai/gpt-oss-120b
+    context_window: 131072
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 8000, requests_per_day: 1000, tokens_per_day: 200000}
+    max_output_tokens: 900
+    extra_body: {reasoning_effort: low}
+    max_tokens_param: max_completion_tokens
+  - id: groq-rag-20b
+    api: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: openai/gpt-oss-20b
+    context_window: 131072
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 8000, requests_per_day: 1000, tokens_per_day: 200000}
+    max_output_tokens: 900
+    extra_body: {reasoning_effort: low}
+    max_tokens_param: max_completion_tokens
+  # Pending a configured free key and a structured-output probe.
+  # 200,000 TPM is a local ceiling equal to the complete published daily allowance.
+  - id: vaaya-oss120
+    api: openai
+    base_url: https://vaaya.ai/api/llm/v1
+    api_key_env: VAAYA_API_KEY
+    model: openai/gpt-oss-120b:free
+    enabled: false
+    context_window: 131072
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 200000, tokens_per_day: 200000}
+  - id: vaaya-oss20
+    api: openai
+    base_url: https://vaaya.ai/api/llm/v1
+    api_key_env: VAAYA_API_KEY
+    model: openai/gpt-oss-20b:free
+    enabled: false
+    context_window: 131072
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 200000, tokens_per_day: 200000}
+  - id: vaaya-v4-flash
+    api: openai
+    base_url: https://vaaya.ai/api/llm/v1
+    api_key_env: VAAYA_API_KEY
+    model: deepseek/deepseek-v4-flash:free
+    enabled: false
+    context_window: 1000000
+    price_per_million_tokens: {input: 0, output: 0}
+    limits: {requests_per_minute: 30, tokens_per_minute: 200000, tokens_per_day: 200000}
