@@ -1,29 +1,67 @@
 {
-  "plan": [],
+  "plan": [
+    {
+      "step": "Empanel the fintech app as an algo provider with the broker rather than operating independently without registration.",
+      "why": "SEBI and exchange frameworks permit unregulated fintechs to provide order and algo facilities only when empanelled with brokers where the broker acts as principal and the provider acts as its agent.",
+      "citations": [
+        {
+          "document": "05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf",
+          "page": 4,
+          "quote": "brokers shall be the principal while algo provider shall act as its agent, while using the API provided by the broker."
+        }
+      ]
+    },
+    {
+      "step": "Provision separate, unique vendor-client specific API keys and whitelisted static IPs for each investor user with two-factor authentication.",
+      "why": "Regulations mandate that open APIs are barred and each investor trade routed via vendor APIs must maintain full identification and auditability through unique keys.",
+      "citations": [
+        {
+          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "page": 6,
+          "quote": "ensure that open APIs are not permitted, and access is being provided only through a unique vendor client specific API key and static IP whitelisted by the broker"
+        }
+      ]
+    }
+  ],
   "not_allowed": [
     {
-      "what": "Placing orders for users through a broker API using one shared API key without SEBI registration or unique client-specific mapping is prohibited.",
-      "alternative": "The fintech app must act as an empanelled algo provider where access is provided through a unique vendor API key and whitelisted IP, ensuring identification and traceability of each end user investor.",
+      "what": "Using a single shared API key to route or aggregate trades across multiple client accounts.",
+      "alternative": "Implement individual client API credentials where each user has a unique vendor-client specific key and whitelisted static IP to ensure investor traceability.",
       "citations": [
         {
           "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
           "page": 46,
-          "quote": "Trading Member shall not permit open APIs and allow access only through a unique vendor client specific API key and static IP whitelisted by the broker to ensure identification and traceability of the end user"
+          "quote": "Trading Member shall not permit open APIs and allow access only through a unique vendor client specific API key and static IP whitelisted by the broker to ensure identification and traceability of the end user (i.e. investor)"
+        }
+      ]
+    },
+    {
+      "what": "Routing user orders without being empanelled and vetted as an authorized algo provider by the broker.",
+      "alternative": "Undergo formal vendor empanelment and due diligence with the broker to operate legally under the broker agency framework.",
+      "citations": [
+        {
+          "document": "05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf",
+          "page": 12,
+          "quote": "Trading Member to deal with only empanelled algo providers only and handle all related complaints, as such algo providers are agents of such broker."
         }
       ]
     }
   ],
   "open_questions": [
     {
-      "question": "What is the exact empanelment and vendor registration procedure required for the unregistered fintech app to operate as an approved algo provider through the broker?",
-      "why_unclear": "The supplied documents mention empanelment criteria and vendor roles but do not detail the exact application steps required for this specific fintech app's service scope."
+      "question": "Does the exchange require individual administrative registration for sub-threshold algo orders via generic algo IDs, or are below-TOPS orders exempt from separate registration?",
+      "why_unclear": "The retrieved passages conflict on this question. Applicability remains unresolved. 03_NSE_2025-05-05_Implementation-Standards.pdf, page 3, says “wouldn't require registration with the Exchange”. 11_NSE_2026-04-30_Trading-Software-Circular.pdf, page 42, says “such orders tagged as algos by the client would require registration with the Exchange”."
+    },
+    {
+      "question": "Can the fintech host algo logic on its own vendor static IP, or must all strategy execution logic reside strictly on the broker's servers?",
+      "why_unclear": "The retrieved evidence did not establish a verified answer for this scenario."
     }
   ],
   "usage": {
     "cost_usd": 0.0,
-    "input_tokens": 15604,
-    "output_tokens": 980,
-    "latency_ms": 180039.921,
+    "input_tokens": 29585,
+    "output_tokens": 2967,
+    "latency_ms": 166369.325,
     "models": [
       {
         "step": "analyzer",
@@ -31,11 +69,15 @@
       },
       {
         "step": "planner",
-        "model": "gemini-3.5-flash-lite"
+        "model": "gemini-3.8-flash"
       },
       {
         "step": "verifier",
         "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "step": "repair",
+        "model": "gemini-3.8-flash"
       }
     ]
   }

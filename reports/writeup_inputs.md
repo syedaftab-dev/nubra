@@ -1,6 +1,6 @@
 # Write-up inputs
 
-Live assignment responses: 3/3 schema-valid; 2 include a plan.
+Selected live assignment responses: 3/3 schema-valid, with plan steps in 3/3. The earlier Flash-Lite run yielded 3/3 schema-valid responses, with plans in 2/3. [Example results](../examples/README.md)
 
 Analyzer breaks the scenario into concerns and bounded search queries.
 Qdrant retrieves local dense and sparse passages for each concern.

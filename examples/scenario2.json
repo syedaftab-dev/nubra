@@ -1,29 +1,77 @@
 {
   "plan": [
     {
-      "step": "Register as a Research Analyst and maintain a detailed research report for each black box algorithm.",
-      "why": "The research analyst must register and maintain reports for hidden-logic strategies because users cannot see internal workings.",
+      "step": "Register as an Algo Provider and maintain detailed research reports for the black box strategy to confirm compliance to the exchanges.",
+      "why": "Operating a strategy with hidden logic constitutes a black box algo, which requires the provider to be registered as a research analyst and also operate as an Algo Provider while maintaining exchange-verifiable research reports.",
       "citations": [
         {
-          "document": "01_SEBI_2025-02-04_Retail-Algo-Framework.pdf",
-          "page": 5,
-          "quote": "Black box Algos are Algos where the user cannot see the internal workings and rationale of the Algo or an Algo where the logic is not known to the user"
+          "document": "09_NSE_2025-11-03_Retail-Algo-FAQ.pdf",
+          "page": 2,
+          "quote": "the Algo Provider shall Register as a Research Analyst and maintain a detailed research report for each such algo and confirm to the exchanges that such report has been maintained"
+        }
+      ]
+    },
+    {
+      "step": "Obtain an Exchange-assigned unique Algo ID through an initial sponsoring broker and operationalize across multiple brokers by submitting that same Algo ID, ensuring execution runs entirely on broker servers in India.",
+      "why": "When an Algo Provider operationalizes the identical strategy across multiple trading members, subsequent broker applications must incorporate the existing exchange Algo ID, and all execution logic and order routing must remain hosted on broker servers.",
+      "citations": [
+        {
+          "document": "05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf",
+          "page": 10,
+          "quote": "If the Algo provider wants to get the same algo ID operationalized through another TM, the application of that TM should contain the algo ID already provided by the Exchange."
+        },
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 52,
+          "quote": "all the strategies shall be run on the brokers servers. The order messages shall be originated from brokers server. Broker will be responsible to ensure that the data of clients do not flow beyond their servers"
+        },
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 39,
+          "quote": "The Algorithmic orders are routed through broker servers located in India."
         }
       ]
     }
   ],
-  "not_allowed": [],
+  "not_allowed": [
+    {
+      "what": "Providing static IP access or deploying subscriber-side algorithmic execution tools to retail subscribers who did not develop the algorithm themselves.",
+      "alternative": "Host the black box algorithmic strategy directly on the broker's servers so order messages originate from broker infrastructure rather than client-hosted static IP setups.",
+      "citations": [
+        {
+          "document": "12_NSE_2026-11-20_Static-IP-Undertaking.pdf",
+          "page": 2,
+          "quote": "Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail clients who do not fall under the category of ‘Tech-savvy Retail Investors’ for Algorithmic Trading."
+        }
+      ]
+    },
+    {
+      "what": "Configuring algorithmic strategies to place orders using Market Order order types.",
+      "alternative": "Structure automated order parameters to execute using limit orders or other permitted algorithmic order types.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 40,
+          "quote": "Algo orders with order type as Market Order are not permitted."
+        }
+      ]
+    }
+  ],
   "open_questions": [
     {
-      "question": "What are the specific fee structures, geographic jurisdictions, and asset classes applicable to the automated strategy?",
-      "why_unclear": "The provided evidence passages do not contain information regarding specific fee structures, geographic jurisdictions outside the exchange framework, or asset classes traded."
+      "question": "Does an API-driven retail order flow below 10 orders per second require formal registration with the Exchange or merely generic tagging with an Exchange-provided generic ID?",
+      "why_unclear": "The retrieved passages conflict on this question. Applicability remains unresolved. 03_NSE_2025-05-05_Implementation-Standards.pdf, page 3, says “wouldn't require registration with the Exchange”. 11_NSE_2026-04-30_Trading-Software-Circular.pdf, page 42, says “such orders tagged as algos by the client would require registration with the Exchange”."
+    },
+    {
+      "question": "Can an independent research analyst qualify as a third-party Algo Provider without contravening research analyst exclusivity rules?",
+      "why_unclear": "The retrieved evidence did not establish a verified answer for this scenario."
     }
   ],
   "usage": {
     "cost_usd": 0.0,
-    "input_tokens": 12645,
-    "output_tokens": 1142,
-    "latency_ms": 178730.347,
+    "input_tokens": 19904,
+    "output_tokens": 2226,
+    "latency_ms": 125812.452,
     "models": [
       {
         "step": "analyzer",
@@ -31,7 +79,7 @@
       },
       {
         "step": "planner",
-        "model": "gemini-3.5-flash-lite"
+        "model": "gemini-3.8-flash"
       },
       {
         "step": "verifier",

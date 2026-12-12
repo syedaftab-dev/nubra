@@ -1,41 +1,105 @@
 {
   "plan": [
     {
-      "step": "Collect static IP addresses from tech-savvy retail clients and obtain a signed undertaking confirming their programming qualifications and lack of recourse.",
-      "why": "The regulatory framework mandates that clients provide a static IP mapped to API keys and sign an undertaking regarding their tech-savvy status and grievance waiver.",
+      "step": "Route all client algorithmic orders through broker servers located within India.",
+      "why": "Brokers must maintain control and operational oversight by ensuring orders originate from or route across domestic infrastructure.",
       "citations": [
         {
-          "document": "03_NSE_2025-05-05_Implementation-Standards.pdf",
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 39,
+          "quote": "The Algorithmic orders are routed through broker servers located in India."
+        }
+      ]
+    },
+    {
+      "step": "Register retail client algorithms with the Exchange unless the client qualifies as a tech-savvy retail investor operating within the orders-per-second threshold.",
+      "why": "Operational modalities dictate registration of retail algos under the Client Direct API category unless an explicit exemption applies.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 43,
+          "quote": "members will need to register each algo with the Exchange with the only exception of “Tech Savvy retail investor (within OPS threshold)”."
+        }
+      ]
+    },
+    {
+      "step": "Obtain mandatory written undertakings and disclosures confirming that clients develop their own algos and waive recourse to Exchange grievance mechanisms for logic losses.",
+      "why": "The regulatory framework requires tech-savvy retail clients running custom strategies to accept direct responsibility for their logic outcomes.",
+      "citations": [
+        {
+          "document": "12_NSE_2026-11-20_Static-IP-Undertaking.pdf",
           "page": 2,
-          "quote": "clients must mandatorily provide the stockbroker with a static IP address(es) which will be mapped to the API Keys"
+          "quote": "The undertaking shall further state that \"As a \"Tech Savvy Client\" since we are developing our own algos using programming knowledge, we shall have no recourse to the Investor Grievance mechanism of the Exchange in the event of losses incurred"
+        }
+      ]
+    },
+    {
+      "step": "Validate that clients are genuine tech-savvy retail investors before mapping API keys to static IP addresses hosted at the client's end.",
+      "why": "Circular instructions mandate restricting client-side static IP hosting strictly to clients qualified under SEBI definitions.",
+      "citations": [
+        {
+          "document": "12_NSE_2026-11-20_Static-IP-Undertaking.pdf",
+          "page": 2,
+          "quote": "Trading Members who are registering such \"Tech-Savvy Retail Client\" shall take an undertaking from such clients that \"such clients meet the requirements of the SEBI definition of 'Tech-savvy' Retail clients i.e. they are Retail clients who develop their own algos"
+        },
+        {
+          "document": "12_NSE_2026-11-20_Static-IP-Undertaking.pdf",
+          "page": 1,
+          "quote": "Tech Savvy client is required to host the Algo using a static IP at their end where Algo logic resides instead of hosting the Algo on Trading Member’s cloud server."
         }
       ]
     }
   ],
   "not_allowed": [
     {
-      "what": "Providing static IP access to retail clients who do not qualify as tech-savvy retail investors developing their own algos.",
-      "alternative": "Restrict static IP access exclusively to verified tech-savvy retail investors who develop their own algorithms using programming knowledge.",
+      "what": "Permitting open, unrestricted API access without authentication or controls.",
+      "alternative": "Restrict API connectivity strictly through unique credentials and static IP mappings.",
+      "citations": [
+        {
+          "document": "05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf",
+          "page": 12,
+          "quote": "Trading Member shall not permit open APIs and allow access only through a unique"
+        }
+      ]
+    },
+    {
+      "what": "Providing client-side static IP access to retail clients who do not meet the tech-savvy criteria.",
+      "alternative": "Host non-tech-savvy client algorithms on the broker's servers or require empanelled algo provider architectures.",
       "citations": [
         {
           "document": "12_NSE_2026-11-20_Static-IP-Undertaking.pdf",
           "page": 2,
-          "quote": "Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail clients who do not fall under the category of ‘Tech-savvy Retail Investors’"
+          "quote": "Trading Members and Algo Providers must not, under any circumstances, provide Static IP access to retail clients who do not fall under the category of ‘Tech-savvy Retail Investors’ for Algorithmic Trading."
+        }
+      ]
+    },
+    {
+      "what": "Allowing algorithmic strategies to submit Market Orders.",
+      "alternative": "Configure API risk engines to enforce limit orders and reject market-order execution requests.",
+      "citations": [
+        {
+          "document": "11_NSE_2026-04-30_Trading-Software-Circular.pdf",
+          "page": 40,
+          "quote": "Algo orders with order type as Market Order are not permitted."
         }
       ]
     }
   ],
   "open_questions": [
     {
-      "question": "Are below-threshold client-developed algos exempt from individual registration, or do they require a generic algo ID registration?",
-      "why_unclear": "The retrieved passages conflict on this question. Applicability remains unresolved. 03_NSE_2025-05-05_Implementation-Standards.pdf, page 3, says “wouldn't require registration with the Exchange”. 11_NSE_2026-04-30_Trading-Software-Circular.pdf, page 42, says “such orders tagged as algos by the client would require registration with the Exchange”."
+      "question": "Does static IP mapping apply broadly to all client-generated algos or is it exclusively limited to tech-savvy retail investors?",
+      "why_unclear": "The retrieved evidence did not establish a verified answer for this scenario."
+    },
+    {
+      "question": "Are tech-savvy retail clients developing Python algorithms individually mandated to participate in monthly mock trading simulations?",
+      "why_unclear": "The retrieved evidence did not establish a verified answer for this scenario."
     }
   ],
   "usage": {
     "cost_usd": 0.0,
-    "input_tokens": 20167,
-    "output_tokens": 1649,
-    "latency_ms": 169193.55,
+    "input_tokens": 23936,
+    "output_tokens": 3260,
+    "latency_ms": 64783.926,
     "models": [
       {
         "step": "analyzer",
@@ -43,7 +107,7 @@
       },
       {
         "step": "planner",
-        "model": "gemini-3.5-flash-lite"
+        "model": "gemini-3.8-flash"
       },
       {
         "step": "verifier",
