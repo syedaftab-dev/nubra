@@ -372,6 +372,11 @@ async def main(
     if target_v1_failures:
         if planner != "gemini38" or version != "v2":
             raise ValueError("Lowest-ST targeting is only for the partial Gemini 3.8 v2 run")
+        recovery = ROOT / "s21-judge-recovery.active"
+        while recovery.exists() and time_left() > 5:
+            await asyncio.sleep(5)
+        if time_left() <= 5:
+            return
         rows_by_st = (
             json.loads(path.read_text(encoding="utf-8"))
             for path in (ROOT / "gemini38").glob("S*-judged.json")
