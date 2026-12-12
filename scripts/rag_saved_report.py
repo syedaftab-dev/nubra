@@ -66,6 +66,8 @@ def render_cell(plan, judgment):
             stage = f"{failed['stage']}: " if failed else ""
             status = failed.get("provider_status") if failed else None
             detail = f", HTTP {status}" if status else ""
+            if plan.get("daily_limited"):
+                detail += ", Gemini daily cap"
             return f"plan_failed ({stage}{plan['error']}{detail})"
         return "answer saved; judge pending"
     return "not attempted"

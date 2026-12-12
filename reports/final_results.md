@@ -14,7 +14,7 @@ Groq rejected 4 native strict-schema packets with HTTP 400. The single format re
 - **gemini38 v1 PARTIAL**. 20/22 verified answers saved, 9/22 scored. Serving tokens 388,716 input / 40,869 output. Groq judge tokens 50,768 input / 5,497 output. Mean serving list-price estimate USD 0.017893 per saved answer.
   KP 0.847, GC 0.569, ST 0.380, Q 0.698. Hallucination 11%→0% (4/38→0/36). End-to-end serving p50/p95 179.2s/294.3s. Provider calls p50/p95 63.2s/114.7s, excluding quota waits.
   Missed key-point cause estimates: judge mismatch 4, planner omitted 2, evidence not in context 1.
-- The judge paused at gemini38 S16 under the rolling quota guard. Next local quota release estimate: 12 Dec 22:51 IST.
+- The judge paused at gemini38 S09 under the rolling quota guard. Next local quota release estimate: 12 Dec 22:54 IST.
 
 Gemini 3.8 recorded 29 new attempted dispatches (29 reservations), after four previously reported requests. Case-completion quota windows (Pacific date): 2026-12-11: 9, 2026-12-12: 20. Completed verified IDs: S01, S02, S03, S04, S05, S06, S07, S08, S09, S10, S11, S12, S15, S16, S17, S18, S19, S20, S21, S22.
 Hallucination is measured before and after verifier/repair processing using the unchanged scorer. Cause labels use saved context anchors and citation issues; they are diagnostic estimates.
@@ -29,12 +29,12 @@ Hallucination is measured before and after verifier/repair processing using the 
 | S06 | 0.333/0.000/0.000/0.200; 0%→0%; key1; planner 2 | 1.000/0.667/0.333/0.800; 17%→0%; key1 |
 | S07 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 1, planner 1 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 2 |
 | S08 | 0.500/0.500/0.500/0.500; 0%→0%; key1; judge 1 | 1.000/1.000/0.500/0.900; 0%→0%; key1 |
-| S09 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | answer saved; judge pending |
+| S09 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | pending_quota (local rolling 24h token ceiling) |
 | S10 | 0.500/0.500/0.500/0.500; 0%→0%; key1; planner 1 | answer saved; judge pending |
 | S11 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | answer saved; judge pending |
 | S12 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | answer saved; judge pending |
 | S13 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | plan_failed (repair: provider_error, HTTP 503) |
-| S14 | 0.500/0.500/0.667/0.533; 50%→0%; key1; judge 1 | plan_failed (rate_limited) |
+| S14 | 0.500/0.500/0.667/0.533; 50%→0%; key1; judge 1 | plan_failed (rate_limited, Gemini daily cap) |
 | S15 | 0.500/0.000/0.750/0.450; 100%→100%; key1; judge 1 | 1.000/0.500/1.000/0.900; 50%→0%; key1 |
 | S16 | 0.500/0.250/0.667/0.483; 0%→0%; key1; context 1, judge 1 | pending_quota (local rolling 24h token ceiling) |
 | S17 | 0.500/0.000/0.667/0.433; 50%→50%; key1; judge 1 | answer saved; judge pending |
