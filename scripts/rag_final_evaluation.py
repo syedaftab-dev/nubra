@@ -1,5 +1,6 @@
 """Run the approved retrieval-only baseline and checkpoint each case locally."""
 
+import argparse
 import asyncio
 import json
 import re
@@ -17,8 +18,6 @@ from planner.infrastructure import create_qdrant_client, create_redis_client
 from planner.runtime import build_live_runtime, require_judge_permission
 from scripts.full_context_demo import save
 
-ROOT = Path("data/processed/rag-final/gemini38")
-CHECKPOINTS = ("S05", "S19")
 GROQ_HOST = "https://api.groq.com/openai/v1"
 GROQ_MODEL = "openai/gpt-oss-120b"
 _RESERVE = """
@@ -66,19 +65,23 @@ def missed_points(case, state, judgment, raw, final):
     return {"missed_key_points": counts}
 
 
-async def main():
+async def main(planner: str, *, resume_after_reset: bool = False):
+    flashlite = planner == "flashlite"
+    root = Path("data/processed/rag-final") / ("flashlite" if flashlite else "gemini38-medium")
+    checkpoints = ("S05", "S19") if flashlite else ("S05",)
+    pipeline_path = Path("config") / (
+        "pipeline-rag-flashlite.yaml" if flashlite else "pipeline-rag-free.yaml"
+    )
     cases = {case.id: case for case in load_cases(Path("eval/scenarios.jsonl"))}
-    order = (*CHECKPOINTS, *(case_id for case_id in sorted(cases) if case_id not in CHECKPOINTS))
-    ROOT.mkdir(parents=True, exist_ok=True)
+    order = (*checkpoints, *(case_id for case_id in sorted(cases) if case_id not in checkpoints))
+    root.mkdir(parents=True, exist_ok=True)
     settings = Settings.from_env().model_copy(
         update={
             "planner_mode": "retrieval",
-            "live_processing_approved": True,
             "live_billing_approved": False,
-            "live_evaluation_approved": True,
             "model_registry_path": Path("config/models-rag-free.yaml"),
-            "model_pipeline_path": Path("config/pipeline-rag-free.yaml"),
-            "model_selected_path": ROOT / "no-selection.yaml",
+            "model_pipeline_path": pipeline_path,
+            "model_selected_path": root / "no-selection.yaml",
             "request_deadline_s": 1800,
             "as_of_date": cases[order[0]].as_of_date,
         }
@@ -101,9 +104,9 @@ async def main():
             raise ValueError("Only the authorized fixed Groq judge may receive gold.")
         require_judge_permission(settings, gateway.registry, gateway.pipeline)
         gateway._retries = 0
-        gateway._timeout = 240
+        gateway._timeout = 360
         gateway._connect_timeout = 30
-        gateway._client.timeout = httpx.Timeout(240, connect=30)
+        gateway._client.timeout = httpx.Timeout(360, connect=30)
         attempt = gateway._attempt
         execute = gateway._execute
 
@@ -118,9 +121,18 @@ async def main():
                 re.search(r"per.?minute|/\s*min\b|\b[tr]pm\b", body)
             ) and not bool(re.search(r"per.?day|daily|\b[tr]pd\b", body))
 
+        last_planner_attempt = 0.0
+
         async def run_attempt(request, prepared, schema):
-            nonlocal daily_limited
-            for retry in range(3):
+            nonlocal daily_limited, last_planner_attempt
+            max_attempts = 1 if not flashlite and case_id == "S05" else 3
+            for retry in range(max_attempts):
+                if request.stage == "planner":
+                    clock = asyncio.get_running_loop().time
+                    delay = 10 - (clock() - last_planner_attempt)
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                    last_planner_attempt = clock()
                 now = datetime.now(UTC)
                 if request.stage == "judge":
                     tokens = prepared.input_tokens + prepared.output_tokens
@@ -149,7 +161,7 @@ async def main():
                     retry_status = exc.provider_status == 503 or (
                         exc.provider_status == 429 and minute_rejection
                     )
-                    if retry == 2 or not retry_status or request.stage == "repair":
+                    if retry + 1 == max_attempts or not retry_status or request.stage == "repair":
                         raise
                     print(
                         f"Retry {request.stage} after HTTP {exc.provider_status}; waiting 180s",
@@ -166,10 +178,16 @@ async def main():
         gateway._attempt = run_attempt
         gateway._execute = execute_single
         for case_id in order:
-            target = ROOT / f"{case_id}-result.json"
+            target = root / f"{case_id}-result.json"
             row = json.loads(target.read_text(encoding="utf-8")) if target.exists() else None
-            if row and ("error" in row or not row["schema_valid"]):
-                failures = ROOT / f"{case_id}-failures.json"
+            quota_day = (datetime.now(UTC) - timedelta(hours=8)).date().isoformat()
+            if (
+                row
+                and row.get("daily_limited")
+                and resume_after_reset
+                and row.get("quota_day", quota_day) < quota_day
+            ):
+                failures = root / f"{case_id}-failures.json"
                 previous = (
                     json.loads(failures.read_text(encoding="utf-8")) if failures.exists() else []
                 )
@@ -188,9 +206,10 @@ async def main():
                         raw,
                         answer_items("final", state["result"], state["result"].evidence),
                     ),
-                    checkpoint=lambda stage, value: save(ROOT / f"{case_id}-{stage}.json", value),
+                    checkpoint=lambda stage, value: save(root / f"{case_id}-{stage}.json", value),
                 )
                 row["daily_limited"] = daily_limited
+                row["quota_day"] = quota_day
                 save(target, row)
             rows.append(row)
             print(
@@ -198,23 +217,23 @@ async def main():
                 {k: row[k] for k in ("kp", "gc", "st", "quality", "error") if k in row},
                 flush=True,
             )
-            if daily_limited or (case_id in CHECKPOINTS and "error" in row):
+            if row.get("daily_limited") or (case_id in checkpoints and "error" in row):
                 stopped = case_id
                 break
-            write_summary(cases, rows, stopped)
+            write_summary(root, cases, rows, stopped)
     finally:
-        write_summary(cases, rows, stopped)
+        write_summary(root, cases, rows, stopped)
         if runtime:
             await runtime.gateway.aclose()
         await qdrant.close()
         await redis.aclose()
 
 
-def write_summary(cases, rows, stopped):
+def write_summary(root, cases, rows, stopped):
     completed = [row for row in rows if "error" not in row and row["schema_valid"]]
     ids = {row["id"] for row in completed}
     save(
-        ROOT / "summary.json",
+        root / "summary.json",
         {
             "status": "COMPLETE" if len(ids) == len(cases) else "PARTIAL",
             "completed": sorted(ids),
@@ -227,4 +246,8 @@ def write_summary(cases, rows, stopped):
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--planner", required=True, choices=("flashlite", "gemini38"))
+    parser.add_argument("--resume-after-reset", action="store_true")
+    args = parser.parse_args()
+    asyncio.run(main(args.planner, resume_after_reset=args.resume_after_reset))

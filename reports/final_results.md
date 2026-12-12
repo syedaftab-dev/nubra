@@ -1,4 +1,11 @@
-﻿# Nubra final measured results
+# Nubra final measured results
+
+## Follow-up preflight
+
+Gemini 3.8 retrieval now uses 32,768 output tokens, medium reasoning and a 360 s attempt timeout. The previous S05 packet would reserve about 67,651 tokens and USD 0.149042 at list price, within the configured limits. The serving registry uses the free route price of zero.
+Flash-Lite RAG and Gemini 3.8 medium RAG have distinct checkpoint directories and are awaiting scenario-processing approval. No new case was attempted. Prior results below remain the only measured cases.
+Both Vaaya free GPT-OSS routes passed a synthetic JSON check. NVIDIA's authenticated catalog returned HTTP 200 with no DeepSeek V4 family entry. See [provider preflight](rag-provider-preflight.md).
+No new optimizer or context-size run was launched because there is still no complete scored retrieval configuration.
 
 **Retrieval baseline PARTIAL (0/22 scored).** The evaluation stopped at S05 before judging after the one recovery attempt. No RAG KP, GC, ST, Q, hallucination, or p50/p95 is available. S19 and all other retrieval cases were not reached.
 

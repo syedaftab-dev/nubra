@@ -1,4 +1,4 @@
-﻿# Verified free routes only. Dollar estimates live in rag-notional-prices.yaml.
+# Verified free routes only. Dollar estimates live in rag-notional-prices.yaml.
 models:
   - id: gemini-rag-planner
     api: openai
@@ -8,8 +8,8 @@ models:
     context_window: 1048576
     price_per_million_tokens: {input: 0, output: 0}
     limits: {requests_per_minute: 5, tokens_per_minute: 250000, requests_per_day: 20}
-    max_output_tokens: 8192
-    extra_body: {reasoning_effort: high}
+    max_output_tokens: 32768
+    extra_body: {reasoning_effort: medium}
     max_tokens_param: max_tokens
   - id: gemini-rag-lite
     api: openai
