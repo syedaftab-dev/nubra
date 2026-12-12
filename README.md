@@ -209,6 +209,12 @@ Q = 0.6 * KP + 0.2 * GC + 0.2 * ST
 
 where KP is key-point recall, GC is grounded citation score, and ST is scenario-specific correctness. Evaluation records schema validity, hallucination, cost, latency, usage, and model selections. Mock scores are synthetic plumbing results, not measured real-model quality.
 
+**Final selection: Gemini 3.8 v1.** It scored **Q 0.8013** with **22/22 cases judged**, so `quality_bar_met` is `true`. Hallucination fell from **8.96% to 1.54%** after verification and repair. The margin above 0.80 was just **0.0013**. Prompts were tuned on these same 22 scenarios, and scenario-specific correctness (**ST 0.545**) was the weakest component. [Final evaluation](reports/final_results.md)
+
+### Cost per answer
+
+At list prices, Flash-Lite v1 averaged **$0.008824** per answer and Gemini 3.8 v1 averaged **$0.017839**. The cheaper Flash-Lite v1 scored **Q 0.493**. Meeting the quality bar required the stronger Gemini 3.8 planner. These estimates include serving and repair calls and exclude judging. Actual charges on the configured free routes were zero. [Optimizer results](reports/optimize.csv)
+
 Run the mock evaluation on the configured Redis/Qdrant network:
 
 ```console
@@ -233,6 +239,8 @@ The exact command reuses the saved controlled evaluations when they are availabl
 For deterministic optimizer plumbing tests, use `--mock` with a fresh run ID and output directory. Synthetic trial rows are stored in `reports/optimize_mock.csv`. Retrieval recall and evidence-coverage diagnostics are not assignment submission gates.
 
 ## Concurrency, rate limits, and budgets
+
+The live 25-request burst returned **1 success and 24 HTTP 429s**, all with `Retry-After`, after a queue cap replaced the original run's 25 HTTP 504s. The burst ran entirely on Flash-Lite at its configured **1 RPM**. The selected Gemini 3.8 free planner has a separate **5 RPM** limit. The live test did not meet the 25-success requirement. [Live audit](reports/writeup_inputs.md)
 
 Each worker owns request-local state. Redis Lua scripts and Redis server time coordinate the global spend ledger and strict rolling-window RPM/TPM. The service tracks confirmed, reserved, and uncertain expenditure; expired reservations become uncertain rather than refunded. Redis failures fail closed. A request budget remains in process, and every retry, fallback, verifier, repair, and judge attempt passes through the gateway. Advanced daily quotas, provider reset policies, and shared cooldown machinery are deferred.
 
