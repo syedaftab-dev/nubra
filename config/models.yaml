@@ -3,7 +3,7 @@ models:
   - id: gemini-rag-planner
     api: openai
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
-    api_key_env: GEMINI_API_KEY
+    api_key_env: GEMINI_API_KEY_2
     model: gemini-3.8-flash
     quota_scope: model
     context_window: 1048576

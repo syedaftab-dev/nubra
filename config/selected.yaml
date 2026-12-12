@@ -1,11 +1,10 @@
-quality_bar_met: false
-measured_quality: 0.49253246753246754
+quality_bar_met: true
+measured_quality: 0.8012987012987013
 quality_bar: 0.8
-reason: No combination passed all gates; highest measured quality on the complete
-  split
+reason: Cheapest fully judged combination through all gates
 stages:
   analyzer: gemini-rag-lite
-  planner: gemini-rag-lite
+  planner: gemini-rag-planner
   verifier: gemini-rag-lite
   judge: groq-rag-judge
 planner_prompt_version: v1

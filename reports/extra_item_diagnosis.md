@@ -7,7 +7,7 @@ Saved scored v1 cases only.
 | flashlite | not_allowed | 11 | 11 | 0 | 0 | 0 |
 | flashlite | open_questions | 14 | 14 | 1 | 0 | 0 |
 | gemini38 | not_allowed | 14 | 21 | 0 | 0 | 0 |
-| gemini38 | open_questions | 16 | 23 | 0 | 0 | 0 |
+| gemini38 | open_questions | 17 | 24 | 0 | 0 | 0 |
 
 Draft open questions are captured in planner/verification.py:88. Missing-coverage placeholders are built at planner/verification.py:105 and suppressed for covered elements at planner/completion.py:307. Prohibitions come from verified draft or repair items at planner/completion.py:341.
 
@@ -66,3 +66,4 @@ Draft open questions are captured in planner/verification.py:88. Missing-coverag
 - gemini38 S18 open_questions: draft
 - gemini38 S19 open_questions: draft
 - gemini38 S20 open_questions: draft
+- gemini38 S21 open_questions: draft

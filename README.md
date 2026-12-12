@@ -6,7 +6,7 @@ Nubra is a cited regulatory planning service for business scenarios involving th
 
 Docker Engine with Compose v2 and the supplied corpus in `data/raw/` are required. Keep `page_qa_review.csv` in the repository root. The image build caches the public embedding models. On startup, Qdrant loads a compatible portable index from `artifacts/index/` and publishes it atomically. When no compatible index is available, ingestion builds it from the corpus.
 
-1. Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in a POSIX shell). Add your `GEMINI_API_KEY` and `GROQ_API_KEY`. Set `LIVE_PROCESSING_APPROVED=true` after confirming that your provider accounts may process the supplied data. Leave billing approval off for the default free routes.
+1. Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in a POSIX shell). Add `GEMINI_API_KEY` for Flash-Lite, `GEMINI_API_KEY_2` for the selected Gemini 3.8 planner, and `GROQ_API_KEY` for the fixed judge. Set `LIVE_PROCESSING_APPROVED=true` after confirming that your provider accounts may process the supplied data. Leave billing approval off for the default free routes.
 2. Run `docker compose up`. Watch the `ingest` logs while the index builds. The API returns `503 index_building` while Qdrant awaits publication. Check [health](http://localhost:8000/healthz) and [readiness](http://localhost:8000/readyz).
 3. Open [Swagger UI](http://localhost:8000/docs). Under **POST /v1/plan**, select **Try it out**, paste the request below, and select **Execute**. No frontend is required.
 
