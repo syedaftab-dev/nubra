@@ -266,7 +266,7 @@ def main():
         ),
         (
             "One-command live startup in a clean checkout",
-            bool(startup.get("ready") and example_count),
+            bool(startup.get("ready") and startup.get("target_met") and example_count),
             startup.get("detail", "Clean checkout verification pending."),
             "../README.md",
         ),

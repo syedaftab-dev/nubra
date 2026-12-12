@@ -2,7 +2,7 @@
 
 Gold went only to the fixed Groq GPT-OSS 120B judge. Retrieval collection ran without judging. Models and judgments are reported separately.
 
-Authorized retries recovered S09, S10, S11, S12 among archived failures.
+Authorized retries recovered S09, S10, S11, S12, S13, S14 among archived failures.
 
 Fixed Groq judge: key1 31 scored cases, 119,399 used or conservatively reserved tokens; key2 0 scored cases, 202 used or conservatively reserved tokens. A case can use both keys. Totals include agreement and synthetic probes.
 Key2 quota probe returned HTTP 200 with 999 daily requests and 7887 minute tokens remaining. Daily-token independence was unconfirmed; the shared guard remains active.
@@ -12,14 +12,14 @@ Groq rejected 4 native strict-schema packets with HTTP 400. The single format re
 - **flashlite v1 COMPLETE**. 22/22 verified answers saved, 22/22 scored. Serving tokens 356,335 input / 23,742 output. Groq judge tokens 54,850 input / 8,284 output. Mean serving list-price estimate USD 0.008824 per saved answer.
   KP 0.560, GC 0.218, ST 0.530, Q 0.493. Hallucination 20%→10% (7/35→3/31). End-to-end serving p50/p95 180.3s/244.2s. Provider calls p50/p95 7.8s/13.0s, excluding quota waits.
   Missed key-point cause estimates: planner omitted 17, evidence not in context 7, judge mismatch 7.
-- **gemini38 v1 PARTIAL**. 20/22 verified answers saved, 9/22 scored. Serving tokens 388,716 input / 40,869 output. Groq judge tokens 50,768 input / 5,497 output. Mean serving list-price estimate USD 0.017893 per saved answer.
+- **gemini38 v1 PARTIAL**. 22/22 verified answers saved, 9/22 scored. Serving tokens 405,636 input / 43,106 output. Groq judge tokens 50,768 input / 5,497 output. Mean serving list-price estimate USD 0.017839 per saved answer.
   KP 0.847, GC 0.569, ST 0.380, Q 0.698. Hallucination 11%→0% (4/38→0/36). End-to-end serving p50/p95 179.2s/294.3s. Provider calls p50/p95 63.2s/114.7s, excluding quota waits.
   Missed key-point cause estimates: judge mismatch 4, planner omitted 2, evidence not in context 1.
-- **flashlite v2 PARTIAL**. 5/22 verified answers saved, 0/22 scored. Serving tokens 93,047 input / 6,587 output. Groq judge tokens 0 input / 0 output. Mean serving list-price estimate USD 0.014077 per saved answer.
+- **flashlite v2 PARTIAL**. 13/22 verified answers saved, 0/22 scored. Serving tokens 219,341 input / 15,451 output. Groq judge tokens 0 input / 0 output. Mean serving list-price estimate USD 0.010033 per saved answer.
 - **gemini38 v2 PARTIAL**. 0/22 verified answers saved, 0/22 scored. Serving tokens 0 input / 0 output. Groq judge tokens 0 input / 0 output.
 - The judge paused at gemini38 S09 under the rolling quota guard. Next local quota release estimate: 12 Dec 22:54 IST.
 
-Gemini 3.8 recorded 29 new attempted dispatches (29 reservations), after four previously reported requests. Case-completion quota windows (Pacific date): 2026-12-11: 9, 2026-12-12: 20. Completed verified IDs: S01, S02, S03, S04, S05, S06, S07, S08, S09, S10, S11, S12, S15, S16, S17, S18, S19, S20, S21, S22.
+Gemini 3.8 recorded 32 new attempted dispatches (v1 recorded 30 reservations), after four previously reported requests. Case-completion quota windows (Pacific date): 2026-12-11 key1: 9, 2026-12-12 key1: 20, 2026-12-12 key2: 3. Completed verified IDs: S01, S02, S03, S04, S05, S06, S07, S08, S09, S10, S11, S12, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22.
 Hallucination is measured before and after verifier/repair processing using the unchanged scorer. Cause labels use saved context anchors and citation issues; they are diagnostic estimates.
 
 Per case: KP/GC/ST/Q, hallucination before→after, judge key and missed-point causes.
@@ -27,18 +27,18 @@ Per case: KP/GC/ST/Q, hallucination before→after, judge key and missed-point c
 |---|---|---|---|---|
 | S01 | 0.143/0.000/0.250/0.136; 0%→0%; key1; context 2, planner 4 | 0.286/0.286/0.250/0.279; 0%→0%; key1; context 1, judge 2, planner 2 | answer saved; judge pending | not attempted |
 | S02 | 0.000/0.000/0.000/0.000; 0%→0%; key1; context 3, planner 3 | 1.000/0.500/0.333/0.767; 17%→0%; key1 | answer saved; judge pending | not attempted |
-| S03 | 0.000/0.000/0.333/0.067; 100%→100%; key1; context 1, judge 1, planner 1 | 1.000/0.333/0.333/0.733; 20%→0%; key1 | not attempted | not attempted |
+| S03 | 0.000/0.000/0.333/0.067; 100%→100%; key1; context 1, judge 1, planner 1 | 1.000/0.333/0.333/0.733; 20%→0%; key1 | answer saved; judge pending | not attempted |
 | S04 | 1.000/0.000/0.333/0.667; 0%→0%; key1 | 1.000/0.500/0.333/0.767; 0%→0%; key1 | answer saved; judge pending | not attempted |
-| S05 | 1.000/1.000/1.000/1.000; 0%→0%; key1 | 1.000/1.000/0.333/0.867; 0%→0%; key1 | not attempted | not attempted |
+| S05 | 1.000/1.000/1.000/1.000; 0%→0%; key1 | 1.000/1.000/0.333/0.867; 0%→0%; key1 | answer saved; judge pending | not attempted |
 | S06 | 0.333/0.000/0.000/0.200; 0%→0%; key1; planner 2 | 1.000/0.667/0.333/0.800; 17%→0%; key1 | answer saved; judge pending | not attempted |
 | S07 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 1, planner 1 | 0.333/0.333/0.000/0.267; 0%→0%; key1; judge 2 | answer saved; judge pending | not attempted |
-| S08 | 0.500/0.500/0.500/0.500; 0%→0%; key1; judge 1 | 1.000/1.000/0.500/0.900; 0%→0%; key1 | not attempted | not attempted |
-| S09 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | pending_quota (local rolling 24h token ceiling) | not attempted | not attempted |
-| S10 | 0.500/0.500/0.500/0.500; 0%→0%; key1; planner 1 | answer saved; judge pending | not attempted | not attempted |
-| S11 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | answer saved; judge pending | not attempted | not attempted |
-| S12 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | answer saved; judge pending | not attempted | not attempted |
-| S13 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | plan_failed (repair: provider_error, HTTP 503) | not attempted | not attempted |
-| S14 | 0.500/0.500/0.667/0.533; 50%→0%; key1; judge 1 | plan_failed (rate_limited, Gemini daily cap) | not attempted | not attempted |
+| S08 | 0.500/0.500/0.500/0.500; 0%→0%; key1; judge 1 | 1.000/1.000/0.500/0.900; 0%→0%; key1 | answer saved; judge pending | not attempted |
+| S09 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | pending_quota (local rolling 24h token ceiling) | answer saved; judge pending | not attempted |
+| S10 | 0.500/0.500/0.500/0.500; 0%→0%; key1; planner 1 | answer saved; judge pending | answer saved; judge pending | not attempted |
+| S11 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | answer saved; judge pending | answer saved; judge pending | not attempted |
+| S12 | 1.000/0.000/0.667/0.733; 0%→0%; key1 | answer saved; judge pending | answer saved; judge pending | not attempted |
+| S13 | 0.500/0.500/1.000/0.600; 0%→0%; key1; planner 1 | answer saved; judge pending | answer saved; judge pending | not attempted |
+| S14 | 0.500/0.500/0.667/0.533; 50%→0%; key1; judge 1 | answer saved; judge pending | not attempted | not attempted |
 | S15 | 0.500/0.000/0.750/0.450; 100%→100%; key1; judge 1 | 1.000/0.500/1.000/0.900; 50%→0%; key1 | not attempted | not attempted |
 | S16 | 0.500/0.250/0.667/0.483; 0%→0%; key1; context 1, judge 1 | pending_quota (local rolling 24h token ceiling) | not attempted | not attempted |
 | S17 | 0.500/0.000/0.667/0.433; 50%→50%; key1; judge 1 | answer saved; judge pending | not attempted | not attempted |
@@ -50,7 +50,7 @@ Per case: KP/GC/ST/Q, hallucination before→after, judge key and missed-point c
 
 ## Selection
 
-Saved-results optimizer returned **fallback_selected**. Total notional search expenditure USD 1.22810950, budget USD 5, provider calls during selection 0.
+Saved-results optimizer returned **fallback_selected**. Total notional search expenditure USD 1.48056215, budget USD 5, provider calls during selection 0.
 Selected combination: flashlite. Quality and hallucination gates met: False. A fallback is a measured complete configuration below one or more gates. [Optimizer table](optimize.csv).
 
 Demo: bars chosen after seeing results; below the 0.80 target. Other gates remain unchanged.

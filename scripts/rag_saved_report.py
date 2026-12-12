@@ -216,6 +216,7 @@ def main():
                         )
                     },
                     "judge_keys": "+".join(verdict.get("judge_keys", ["key1"] if verdict else [])),
+                    "gemini_planner_project": plan.get("gemini_planner_project", "key1"),
                     "input_tokens": plan["input_tokens"],
                     "output_tokens": plan["output_tokens"],
                     "provider_latency_ms": round(
@@ -310,7 +311,7 @@ def main():
             if successful_plans
             else None
         )
-        label = "COMPLETE" if len(scored) == 22 and name != "gemini38-v2" else "PARTIAL"
+        label = "COMPLETE" if len(scored) == 22 else "PARTIAL"
         version = "v2" if name.endswith("-v2") else "v1"
         lines += [
             f"- **{name.removesuffix('-v2')} {version} {label}**. {len(successful_plans)}/22 verified answers saved, {len(scored)}/22 scored. Serving tokens {serving_input:,} input / {serving_output:,} output. Groq judge tokens {judge_input:,} input / {judge_output:,} output."
@@ -353,16 +354,22 @@ def main():
     summary = ROOT / "gemini38/summary.json"
     reserved = load(summary).get("planner_requests_reserved", 0) if summary.exists() else 0
     dispatched = Counter(
-        row.get("quota_day", "unknown")
-        for row in [*plans["gemini38"].values(), *map(load, retries)]
+        (row.get("quota_day", "unknown"), row.get("gemini_planner_project", "key1"))
+        for row in [
+            *plans["gemini38"].values(),
+            *plans["gemini38-v2"].values(),
+            *map(load, retries),
+        ]
         for attempt in row["attempts"]
         if attempt["model_id"] == "gemini-rag-planner"
     )
-    per_window = ", ".join(f"{day}: {count}" for day, count in sorted(dispatched.items()))
+    per_window = ", ".join(
+        f"{day} {key}: {count}" for (day, key), count in sorted(dispatched.items())
+    )
     lines += [
         "",
         f"Gemini 3.8 recorded {sum(dispatched.values())} new attempted dispatches "
-        f"({reserved} reservations), after four previously reported requests. "
+        f"(v1 recorded {reserved} reservations), after four previously reported requests. "
         f"Case-completion quota windows (Pacific date): {per_window or 'none'}. "
         "Completed verified IDs: "
         + (", ".join(k for k, r in plans["gemini38"].items() if r["schema_valid"]) or "none")

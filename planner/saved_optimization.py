@@ -70,8 +70,7 @@ def candidate(name, planner, case_ids, prices, config_fingerprint):
         }
         if model_ids != {planner} or judge_ids != {"openai/gpt-oss-120b"}:
             raise ValueError("Saved attempt models do not match the controlled configuration")
-    fully_scored = len(scored) == len(case_ids) and {row["id"] for row in scored} == case_ids
-    complete = fully_scored and name != "gemini38-v2"
+    complete = len(scored) == len(case_ids) and {row["id"] for row in scored} == case_ids
     metrics = aggregate(scored) if scored else {}
     # Judged records include previous pending usage. Only count pending for cases
     # without a final judged row, and serving attempts are already in plan files.
@@ -97,7 +96,7 @@ def candidate(name, planner, case_ids, prices, config_fingerprint):
     row = {
         "mode": "retrieval",
         "run_id": RUN_PREFIX + name,
-        "phase": "targeted v2" if name == "gemini38-v2" else "full split",
+        "phase": "targeted v2" if name == "gemini38-v2" and not complete else "full split",
         "prompt_version": "v2" if name.endswith("-v2") else "v1",
         "analyzer": "gemini-3.5-flash-lite",
         "planner": PROVIDER_MODELS[planner],

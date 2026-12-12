@@ -30,13 +30,13 @@ USER planner
 EXPOSE 8000
 CMD ["sh", "-c", "exec uvicorn planner.api:app --host 0.0.0.0 --port 8000 --workers \"${WORKERS:-2}\" --no-access-log"]
 
-FROM python:3.11.16-slim-bookworm AS document-tools
+FROM dependencies AS document-tools
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libreoffice-writer fonts-liberation tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
 FROM document-tools AS ingestion
-COPY --from=runtime /app /app
+COPY planner/ ./planner/
 COPY --from=embedding-cache /opt/nubra/embeddings /opt/nubra/embeddings
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
