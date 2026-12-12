@@ -146,7 +146,7 @@ def main():
         )
         lines += [
             f"Single connection-error retry pass recovered {', '.join(recovered) or 'none'}. "
-            "S11?S14 returned HTTP 503 during the authorized attempts. "
+            "S11-S14 returned HTTP 503 during the authorized attempts. "
             "The fixed judge uses a cumulative and rolling ceiling below 150,000 tokens.",
             "",
         ]
@@ -300,7 +300,7 @@ def main():
                 f"| {title} | {row['planner']} | {float(row['quality']):.3f} | {float(row['hallucination']):.1%} | {float(row['cost_per_answer_usd']):.6f} |"
             )
         else:
-            lines.append(f"| {title} | No qualifying selection | ? | ? | ? |")
+            lines.append(f"| {title} | No qualifying selection | N/A | N/A | N/A |")
     lines += [
         "",
         "See [the ST diagnosis](st_diagnosis.md) and [demo optimizer trials](optimize_demo.csv).",

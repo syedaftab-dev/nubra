@@ -2,7 +2,7 @@
 
 Gold went only to the fixed Groq GPT-OSS 120B judge. Retrieval collection ran without judging. Models and judgments are reported separately.
 
-Single connection-error retry pass recovered S09, S10. S11?S14 returned HTTP 503 during the authorized attempts. The fixed judge uses a cumulative and rolling ceiling below 150,000 tokens.
+Single connection-error retry pass recovered S09, S10. S11-S14 returned HTTP 503 during the authorized attempts. The fixed judge uses a cumulative and rolling ceiling below 150,000 tokens.
 
 Groq rejected 4 native strict-schema packets with HTTP 400. The single format recovery used Groq JSON mode with the same exact local ID checks and unchanged rubric. The rejected records are preserved.
 
@@ -52,8 +52,8 @@ Demo: bars chosen after seeing results; below the 0.80 target. Other gates remai
 | Comparison | Model | Q | Hallucination | USD/answer |
 |---|---|---:|---:|---:|
 | Before (strongest complete) | gemini-3.5-flash-lite | 0.493 | 9.7% | 0.008824 |
-| After demo 0.45 | No qualifying selection | ? | ? | ? |
-| After demo 0.60 | No qualifying selection | ? | ? | ? |
+| After demo 0.45 | No qualifying selection | N/A | N/A | N/A |
+| After demo 0.60 | No qualifying selection | N/A | N/A | N/A |
 
 See [the ST diagnosis](st_diagnosis.md) and [demo optimizer trials](optimize_demo.csv).
 
