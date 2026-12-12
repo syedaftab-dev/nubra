@@ -687,6 +687,7 @@ async def run_agreement(harness, settings, cases):
         if row["status"] == "pending_quota":
             break
     save(ROOT / "agreement.json", results)
+    return not any(row["status"] == "pending_quota" for row in results)
 
 
 async def main(*, provider_json_mode=False, agreement=False):
@@ -711,6 +712,8 @@ async def main(*, provider_json_mode=False, agreement=False):
         entry = judge.config.model_copy(update={"api_key_env": env_name})
         isolated = models.model_copy(update={"models": [entry]})
         credentials[label] = resolve_registry(isolated).models[fixed.model].credential
+    if credentials["key1"] == credentials["key2"]:
+        raise ValueError("The fixed judge requires two distinct credentials")
     require_judge_permission(settings, registry, pipeline)
     cases = sorted(load_cases(Path("eval/scenarios.jsonl")), key=lambda case: case.id)
     redis = create_redis_client(settings)
@@ -738,24 +741,26 @@ async def main(*, provider_json_mode=False, agreement=False):
                 gateway, redis, provider_json_mode=provider_json_mode, credentials=credentials
             )
 
-            if agreement:
-                await run_agreement(harness, settings, cases)
-                return
-
             async def judge_saved_folders():
+                if agreement:
+                    return await run_agreement(harness, settings, cases)
                 return await run_folder(harness, settings, cases, "flashlite") and await run_folder(
                     harness, settings, cases, "gemini38"
                 )
 
-            complete = await judge_saved_folders()
-            if not complete and harness.resume_in and harness.resume_in < time_left():
+            while not await judge_saved_folders():
+                if (
+                    harness.daily_rejected
+                    or not harness.resume_in
+                    or harness.resume_in >= time_left()
+                ):
+                    break
                 print(
                     f"Judge quota stopped the run; resuming after {harness.resume_in:.0f}s.",
                     flush=True,
                 )
                 await asyncio.sleep(harness.resume_in)
                 harness.resume_in = None
-                await judge_saved_folders()
     finally:
         await redis.aclose()
 

@@ -55,15 +55,18 @@ def render_cell(plan, judgment):
         )
     if plan:
         if "error" in plan:
-            stage = next(
+            failed = next(
                 (
-                    attempt["stage"]
+                    attempt
                     for attempt in reversed(plan["attempts"])
                     if attempt["error_type"] == plan["error"]
                 ),
                 None,
             )
-            return f"plan_failed ({stage + ': ' if stage else ''}{plan['error']})"
+            stage = f"{failed['stage']}: " if failed else ""
+            status = failed.get("provider_status") if failed else None
+            detail = f", HTTP {status}" if status else ""
+            return f"plan_failed ({stage}{plan['error']}{detail})"
         return "answer saved; judge pending"
     return "not attempted"
 
