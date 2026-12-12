@@ -170,7 +170,7 @@ PROTECTED_HEADERS = {
 
 class TokenEstimation(RegistryModel):
     tokens_per_utf8_byte: Decimal = Field(
-        Decimal("1"), ge=1, le=10, allow_inf_nan=False, max_digits=5, decimal_places=3
+        Decimal("1"), ge=Decimal("0.25"), le=10, allow_inf_nan=False, max_digits=5, decimal_places=3
     )
     overhead_tokens: PositiveInt = 96
 

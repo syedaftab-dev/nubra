@@ -359,9 +359,10 @@ when the passages cannot answer something the scenario actually asks. When an
 exception applies, state what is still required and for how long.
 Where documents differ use supplied applicability annotations, not recency alone;
 name the controlling document and effective date only where evidence establishes it.
-Support every condition with exact quotations. Cite 1-2 short passage IDs,
-e.g. E1, with exact 6-30 word
-quotations. Return exactly this JSON shape, using element_ids ["e1"] in the generic example:
+Support every condition with exact quotations. Cite up to 3 passages per item, including
+the controlling later circular or amendment. Use short passage IDs (e.g. E1) with exact
+6-30 word quotations. If the scenario asks about something the passages do not cover at
+all, say so in one open_question. Return exactly this JSON shape, using element_ids ["e1"] in the generic example:
 {"plan":[{"element_ids":["e1"],"step":"...","why":"...","citations":[{"evidence_id":"E1","quote":"..."}]}],
 "not_allowed":[{"element_ids":["e1"],"what":"...","alternative":"...","citations":[{"evidence_id":"E1","quote":"..."}]}],
 "open_questions":[{"element_ids":["e1"],"question":"...","why_unclear":"...","citations":[]}]}

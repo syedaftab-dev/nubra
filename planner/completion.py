@@ -322,7 +322,11 @@ async def verify_and_repair(
                 UnresolvedQuestion(
                     gap.element_ids,
                     gap.question,
-                    "The retrieved evidence did not establish a verified answer for this scenario.",
+                    (
+                        "The supplied regulatory corpus did not establish an answer to this question."
+                        if state.full_context
+                        else "The retrieved evidence did not establish a verified answer for this scenario."
+                    ),
                     "insufficient_evidence",
                 )
             )

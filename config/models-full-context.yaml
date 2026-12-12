@@ -9,9 +9,11 @@ models:
     input: 0
     output: 0
   limits:
-    requests_per_minute: 1
-    tokens_per_minute: 1048576
-  shared_quota_group: gemini-full-context
+    requests_per_minute: 5
+    tokens_per_minute: 250000
+  token_estimation:
+    tokens_per_utf8_byte: 0.30
+  shared_quota_group: gemini-38-full-context
   max_output_tokens: 32768
   extra_body:
     reasoning_effort: high

@@ -1,5 +1,6 @@
 """Run the revised Flash-Lite evaluation with checkpoints and saved results."""
 
+import argparse
 import asyncio
 import json
 from pathlib import Path
@@ -16,9 +17,12 @@ from planner.runtime import build_live_runtime
 from scripts.full_context_demo import save
 
 
-async def run() -> None:
-    checkpoints = ("S05", "S19")
-    folder = Path("data/processed/full-context/run-flash-lite-obligations")
+async def run(gemini38: bool = False) -> None:
+    checkpoints = ("S01",) if gemini38 else ("S05", "S19")
+    planner_id = "gemini-planner" if gemini38 else "gemini-wiring"
+    planner_model = "gemini-3.8-flash" if gemini38 else "gemini-3.5-flash-lite"
+    run_name = "run-gemini38-frozen" if gemini38 else "run-flash-lite-obligations"
+    folder = Path("data/processed/full-context") / run_name
     folder.mkdir(parents=True, exist_ok=True)
     selection_path = folder / "selected.yaml"
     selection_path.write_text(
@@ -26,7 +30,7 @@ async def run() -> None:
             {
                 "stages": {
                     "analyzer": "groq-verifier",
-                    "planner": "gemini-wiring",
+                    "planner": planner_id,
                     "verifier": "gemini-wiring",
                     "judge": "groq-judge",
                 }
@@ -54,14 +58,13 @@ async def run() -> None:
     runtime = None
     rows = []
     try:
-        budgets = RedisBudgetStore(
-            redis, settings.total_budget_usd, namespace="full-context-flashlite"
-        )
+        budgets = RedisBudgetStore(redis, settings.total_budget_usd, namespace=run_name)
         await budgets.status()
         runtime = build_live_runtime(
-            settings, qdrant, budgets, RedisRateLimiter(redis, namespace="full-context-flashlite")
+            settings, qdrant, budgets, RedisRateLimiter(redis, namespace=run_name)
         )
         runtime.gateway.temporary_http_retries = 2
+        runtime.gateway.gemini38_run = gemini38
         for case_id in case_ids:
             result_path = folder / f"{case_id}-result.json"
             failures_path = folder / f"{case_id}-previous-failures.json"
@@ -91,8 +94,8 @@ async def run() -> None:
                         folder / f"{cid}-{stage}.json", value
                     ),
                 )
-                row["planner_model_id"] = "gemini-wiring"
-                row["planner_model"] = "gemini-3.5-flash-lite"
+                row["planner_model_id"] = planner_id
+                row["planner_model"] = planner_model
                 row["case_wall_ms"] = round((monotonic() - started) * 1000, 3)
                 if previous_failures:
                     row["previous_failures"] = previous_failures
@@ -123,8 +126,9 @@ async def run() -> None:
                 or not row.get("schema_valid")
                 or not {"planner", "verifier", "judge"} <= stages
             ):
-                quota_error = row.get("error") == "rate_limited" and any(
-                    attempt.get("provider_status") == 429 for attempt in row.get("attempts", [])
+                quota_error = row.get("error") == "rate_limited" and (
+                    runtime.gateway.daily_allowance_exhausted
+                    or any(attempt.get("provider_status") == 429 for attempt in row["attempts"])
                 )
                 if case_id in checkpoints or quota_error:
                     save_summary(folder, case_ids, rows, stopped_at=case_id)
@@ -157,4 +161,6 @@ def save_summary(folder, case_ids, rows, stopped_at=None):
 
 
 if __name__ == "__main__":
-    asyncio.run(run())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--gemini38", action="store_true")
+    asyncio.run(run(parser.parse_args().gemini38))

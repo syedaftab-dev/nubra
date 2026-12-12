@@ -205,7 +205,8 @@ async def test_fixed_batched_judge_keeps_rubric_out_of_workflow_and_reports_erro
 
 
 @pytest.mark.asyncio
-async def test_full_context_splits_judge_populations_when_packet_exceeds_tpm():
+@pytest.mark.parametrize("oversize", [False, True])
+async def test_full_context_splits_judge_populations_when_packet_exceeds_tpm(oversize):
     supplied = evidence()
     result = VerifiedPlan(
         (
@@ -257,18 +258,12 @@ async def test_full_context_splits_judge_populations_when_packet_exceeds_tpm():
         )
 
     async with mock_gateway(respond, context_window=32768) as gateway:
-        gateway._fits = lambda request, schema: (
-            not (
-                "raw" in json.loads(request.messages[-1].content)
-                and "final" in json.loads(request.messages[-1].content)
-                and json.loads(request.messages[-1].content)["raw"]
-                and json.loads(request.messages[-1].content)["final"]
-            )
-        )
+        gateway._fits = lambda request, schema: not (oversize and schema is Judgment)
         row = await evaluate_case(SimpleNamespace(graph=graph, gateway=gateway), Settings(), case())
     assert "error" not in row, row.get("error")
-    assert len(calls) == 2
-    assert calls[0]["raw"] == [] and calls[0]["final"][0]["id"].startswith("raw:")
-    assert calls[0]["rubric"] == []
-    assert calls[1]["raw"] == [] and calls[1]["final"][0]["id"].startswith("final:")
-    assert [attempt["stage"] for attempt in row["attempts"]] == ["judge", "judge"]
+    assert row["quality"] == 1 and row["raw_unsupported"] == row["final_unsupported"] == 0
+    assert len(calls) == (3 if oversize else 2)
+    assert calls[0]["raw"] == [] and calls[1]["raw"] == []
+    assert bool(calls[0]["rubric"]) is oversize
+    assert bool(calls[1]["rubric"]) is not oversize
+    assert len(row["attempts"]) == len(calls)

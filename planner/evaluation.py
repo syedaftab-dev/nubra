@@ -432,49 +432,61 @@ async def evaluate_case(
                 final_request = request.model_copy(
                     update={"messages": messages(JUDGE_PROMPT, final_data)}
                 )
-                if not fits(raw_request, Judgment) or not fits(final_request, Judgment):
-                    raise GatewayError("rate_limited")
-                raw_judgment = await runtime.gateway.generate_json(
-                    raw_request,
-                    judgment_schema(
-                        set(),
-                        {item.id for item in raw if item.kind != "open_question"},
-                        {item.id for item in raw},
-                    ),
-                    optimization=True,
-                )
+
+                async def judge_packet(data, items, point_ids, *, require_claims=True):
+                    ids = {item.id for item in items}
+                    required = {item.id for item in items if item.kind != "open_question"}
+                    packet = request.model_copy(update={"messages": messages(JUDGE_PROMPT, data)})
+                    schema = judgment_schema(point_ids, required if require_claims else set(), ids)
+                    if not fits(packet, schema):
+                        raise GatewayError("rate_limited")
+                    return await runtime.gateway.generate_json(packet, schema, optimization=True)
+
+                point_ids = {point.id for point in case.key_points}
                 expected_raw = {item.id for item in raw if item.kind != "open_question"}
-                allowed_raw = {item.id for item in raw}
-                if not expected_raw <= raw_judgment.claims.keys() or (
-                    raw_judgment.claims.keys() - allowed_raw
-                ):
-                    raise GatewayError("schema_validation")
+                expected_final = {item.id for item in final if item.kind != "open_question"}
+                if fits(raw_request, Judgment) and fits(final_request, Judgment):
+                    raw_judgment = await judge_packet(raw_data, raw, set())
+                    final_judgment = await judge_packet(final_data, final, point_ids)
+                    claim_labels = {
+                        **{key: raw_judgment.claims[key] for key in expected_raw},
+                        **{key: final_judgment.claims[key] for key in expected_final},
+                    }
+                else:
+                    key_point_data = {
+                        **final_data,
+                        "evidence": [],
+                        "expected_claim_ids": [],
+                    }
+                    final_judgment = await judge_packet(
+                        key_point_data, final, point_ids, require_claims=False
+                    )
+                    claim_labels = {}
+                    for item in (*raw, *final):
+                        if item.kind == "open_question":
+                            continue
+                        claim_data = {
+                            **raw_data,
+                            "final": [judge_item(item)],
+                            "expected_claim_ids": [item.id],
+                            "evidence": [
+                                judge_evidence_record(passages[key], cited_quotes.get(key, []))
+                                for key in dict.fromkeys(item.citations)
+                            ],
+                        }
+                        claim_judgment = await judge_packet(claim_data, [item], set())
+                        claim_labels[item.id] = claim_judgment.claims[item.id]
+                    raw_judgment = Judgment(
+                        key_points={},
+                        claims={key: claim_labels[key] for key in expected_raw},
+                        scenario_correct=False,
+                    )
                 if checkpoint is not None:
                     checkpoint("judge_raw", raw_judgment.model_dump(mode="json"))
-                final_judgment = await runtime.gateway.generate_json(
-                    final_request,
-                    judgment_schema(
-                        {point.id for point in case.key_points},
-                        {item.id for item in final if item.kind != "open_question"},
-                        {item.id for item in final},
-                    ),
-                    optimization=True,
-                )
-                expected_final = {item.id for item in final if item.kind != "open_question"}
-                allowed_final = {item.id for item in final}
-                if not expected_final <= final_judgment.claims.keys() or (
-                    final_judgment.claims.keys() - allowed_final
-                ):
-                    raise GatewayError("schema_validation")
-                judgment = Judgment.model_validate(
-                    {
-                        "key_points": final_judgment.key_points,
-                        "claims": {
-                            **{key: raw_judgment.claims[key] for key in expected_raw},
-                            **{key: final_judgment.claims[key] for key in expected_final},
-                        },
-                        "scenario_correct": final_judgment.scenario_correct,
-                    }
+                judgment = Judgment(
+                    key_points=final_judgment.key_points,
+                    claims=claim_labels,
+                    scenario_correct=final_judgment.scenario_correct,
                 )
             else:
                 judgment = await runtime.gateway.generate_json(request, Judgment, optimization=True)

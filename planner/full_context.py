@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 
@@ -113,6 +114,8 @@ class FullContextGateway(ModelGateway):
         self._client.event_hooks["response"].append(self._save_wire_response)
         self.current_case = None
         self.temporary_http_retries = 0
+        self.gemini38_run = False
+        self.daily_allowance_exhausted = False
         self._replayed: set[tuple[str, str]] = set()
 
     async def _save_wire_response(self, response):
@@ -183,6 +186,22 @@ class FullContextGateway(ModelGateway):
                 while wait := await redis.eval(script, 1, "nubra:full-context:planner-spacing"):
                     self._remaining(request.deadline)
                     await asyncio.sleep(min(wait / 1000, 30))
+            if self.gemini38_run and request.stage == "planner":
+                now = datetime.now(UTC)
+                quota_day = (now - timedelta(hours=8)).date().isoformat()
+                accepted = await self.spacing_redis.eval(
+                    """local n=tonumber(redis.call('GET',KEYS[1]) or '0')
+                    if n>=20 then return 0 end
+                    redis.call('SET',KEYS[1],n+1,'EX',172800)
+                    return n+1""",
+                    1,
+                    f"nubra:gemini38:requests:{quota_day}",
+                )
+                if not accepted:
+                    self.daily_allowance_exhausted = True
+                    marker.unlink()
+                    raise GatewayError("rate_limited", provider_status=429)
+                log.warning("Gemini 3.8 daily allowance reserved %s/20 (%s)", accepted, quota_day)
             try:
                 result, response = await super().generate_json_with_response(
                     request.model_copy(
@@ -204,9 +223,11 @@ class FullContextGateway(ModelGateway):
                     503,
                     504,
                 }
+                if self.gemini38_run:
+                    temporary = error.provider_status == 503
                 if not self.temporary_http_retries:
                     raise
-                delay = max(65, error.retry_after or 0)
+                delay = max(180 if self.gemini38_run else 65, error.retry_after or 0)
                 if (
                     not temporary
                     or retry == self.temporary_http_retries
