@@ -358,6 +358,8 @@ async def test_malformed_repair_does_not_trigger_gateway_schema_reask():
         )
     assert [attempt.stage for attempt in result.attempts] == ["verifier", "repair"]
     assert result.attempts[-1].outcome == "invalid_output"
+    assert result.repair_skipped
+    assert not result.plan
     assert result.open_questions
 
 

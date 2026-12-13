@@ -93,6 +93,7 @@ class VerifiedPlan:
     validation_issues: tuple[ValidationIssue, ...]
     attempts: tuple[AttemptUsage, ...]
     evidence: dict[str, ResolvedEvidence] = field(default_factory=dict, repr=False)
+    repair_skipped: bool = False
 
 
 NO_SUPPORTED_ALTERNATIVE = "No compliant alternative was established by the cited evidence."
@@ -202,7 +203,8 @@ async def _repair(
     supplied: dict[str, ResolvedEvidence],
     validation: CitationCheck,
     batch: VerificationBatch,
-) -> tuple[CheckedItem, ...]:
+) -> tuple[CheckedItem, ...] | None:
+    """Return verified replacements, or None when the repair call fails safely."""
     keys = dict.fromkeys(
         key
         for gap in targets.values()
@@ -251,8 +253,18 @@ async def _repair(
     try:
         repair = await gateway.generate_json(request, RepairDraft, optimization=state.optimization)
     except GatewayError as error:
-        if error.code in {"schema_validation", "invalid_json"}:
-            return ()
+        if error.code in {
+            "provider_error",
+            "connection_error",
+            "rate_limited",
+            "timeout",
+            "schema_validation",
+            "invalid_json",
+            "malformed_response",
+            "empty_response",
+            "output_exhausted",
+        }:
+            return None
         raise
     counts = Counter(row.target_id for row in repair.proposals)
     seen = {_claim_key(row) for row in validation.items}
@@ -312,7 +324,7 @@ async def verify_and_repair(
         )
         and not (gap.id in findings and findings[gap.id].unsettled)
     }
-    repaired = await _repair(
+    repair_result = await _repair(
         state,
         resolved,
         gateway,
@@ -323,6 +335,7 @@ async def verify_and_repair(
         checked,
         batch,
     )
+    repaired = repair_result or ()
     filled = {row.id for row in repaired}
     final = (*initial, *repaired)
     covered = {element_id for row in final for element_id in row.item.element_ids}
@@ -388,6 +401,7 @@ async def verify_and_repair(
         checked.issues,
         state.context.attempts,
         supplied,
+        repair_skipped=repair_result is None,
     )
 
 

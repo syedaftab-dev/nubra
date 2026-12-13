@@ -66,6 +66,12 @@ One step returned by the live selected pipeline for [Scenario 1](examples/scenar
 
 The load retest used Flash-Lite at its configured **1 RPM**. Flash-Lite keeps the current local caps of **1 RPM** and **250,000 TPM**, with no configured RPD cap. The Gemini 3.8 planner has a separate **5 RPM** free-tier limit. [Checklist](reports/checklist.md) · [Live audit](reports/writeup_inputs.md#live-load-audit)
 
+## Known limits
+
+- The configured free-tier Gemini 3.8 route allows 5 requests per minute and 20 per day per project. Live planning depends on provider availability.
+- Flash-Lite is a weaker fallback. Check `usage.models` to see which model answered. If repair fails, `X-Nubra-Repair: skipped` marks a response containing the items already verified.
+- Recorded live responses are in [examples/](examples/README.md).
+
 ## Reproduce and verify
 
 For the mock evaluation command, use the supplied scenario file and a locally reachable Redis and Qdrant index. The linked report contains the measured live results.

@@ -280,6 +280,57 @@ def test_retry_usage_and_bounded_repair_do_not_expose_bad_citations(clients):
         assert "repair" in {item["step"] for item in doc["usage"]["models"]}
 
 
+@pytest.mark.parametrize("failure", [503, 429, "timeout", "invalid_output"])
+def test_failed_repair_returns_only_the_verified_draft(clients, failure):
+    kept = step(text="Keep the verified step.")
+    dropped = step(element="e2", text="Remove the unsupported step.")
+    repairs = []
+
+    def provider(request):
+        data = payload(request)
+        if "targets" in data:
+            repairs.append(data)
+            if failure == "timeout":
+                raise httpx.ReadTimeout("repair timed out")
+            if failure == "invalid_output":
+                return mock_reply({"unexpected": "shape"})
+            return httpx.Response(failure)
+        if "analysis" in data:
+            return mock_reply({"plan": [kept, dropped], "not_allowed": [], "open_questions": []})
+        if "claims" in data:
+            verdicts = response(data).json()
+            content = json.loads(verdicts["choices"][0]["message"]["content"])
+            for claim in content["claims"]:
+                if claim["id"] == "p2:step_and_rationale":
+                    claim["verdict"] = "unsupported"
+            return mock_reply(content)
+        return mock_reply(
+            {
+                "elements": [
+                    {"id": "e1", "concern": "API access", "queries": ["API access"]},
+                    {"id": "e2", "concern": "Separate approval", "queries": ["Approval"]},
+                ]
+            }
+        )
+
+    app, _ = app_for(clients, provider)
+    with TestClient(app) as client:
+        result = client.post("/v1/plan", json={"scenario": "Check access and approval."})
+    assert result.status_code == 200, result.text
+    assert result.headers["X-Nubra-Repair"] == "skipped"
+    assert len(repairs) == 1
+    body = result.json()
+    assert body["plan"] == [
+        {
+            "step": kept["step"],
+            "why": kept["why"],
+            "citations": [{"document": "old.pdf", "page": 2, "quote": QUOTE}],
+        }
+    ]
+    assert body["open_questions"]
+    assert "repair" in {row["step"] for row in body["usage"]["models"]}
+
+
 def test_provider_failure_is_sanitized(clients):
     app, _ = app_for(clients, lambda _: httpx.Response(401, text="private provider error"))
     with TestClient(app) as client:

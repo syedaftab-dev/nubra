@@ -236,7 +236,9 @@ def create_app(
         )
 
     @app.post("/v1/plan", response_model=PlanResponse)
-    async def plan(body: PlanRequest, request: Request) -> PlanResponse | JSONResponse:
+    async def plan(
+        body: PlanRequest, request: Request, response: Response
+    ) -> PlanResponse | JSONResponse:
         runtime: PlanRuntime | None = request.app.state.plan_runtime
         config: Settings = request.app.state.settings
         if runtime is None:
@@ -297,8 +299,11 @@ def create_app(
             if timer.expired():
                 raise GatewayError("deadline_exceeded") from exc
             raise
+        verified = final["result"]
+        if verified.repair_skipped:
+            response.headers["X-Nubra-Repair"] = "skipped"
         return assemble_response(
-            final["result"], context, latency_ms=round((monotonic() - started) * 1000, 3)
+            verified, context, latency_ms=round((monotonic() - started) * 1000, 3)
         )
 
     return app
