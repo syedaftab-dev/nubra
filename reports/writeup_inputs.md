@@ -54,3 +54,17 @@ The initial analyzer, planner and verifier each received upstream HTTP 200. Requ
 On the recheck, Gemini 3.8 returned upstream HTTP 429 with class `resource_exhausted` on planner attempt 1. The gateway classified the response as a daily quota rejection and switched to Flash-Lite without retrying Gemini 3.8. Flash-Lite returned upstream HTTP 200 on planner attempt 2.
 
 The schema-valid recheck response reported Flash-Lite for all four stages in `usage.models`. It returned zero plan steps and recorded 27,768 input tokens and 1,971 output tokens. The repair attempt returned HTTP 200 from the provider and failed schema validation. The HTTP 200 demonstrates live fallback and describes one smoke response. The measured Q 0.8013 is from the fixed Gemini 3.8 evaluation.
+
+## 25-parallel live test, Flash-Lite pipeline
+
+On December 13, 2026, a fresh two-worker Compose stack reached HTTP 200 on `/readyz`. An absent `MODEL_SELECTED_PATH` selected `config/pipeline.yaml` with Gemini 3.5 Flash-Lite for analyzer, planner, verifier, and repair. The stack used 14 RPM, 240,000 TPM, a 500-second rate-queue allowance, and a 600-second request deadline. The selected Gemini 3.8 configuration was outside this run.
+
+`python scripts/load_test.py http://127.0.0.1:18031 25 reports/live_load_25.json` sent one simultaneous burst at 09:42:55 IST. Latencies cover all 25 requests.
+
+| HTTP 200 | HTTP 429 | HTTP 504 | P50 | P95 | Wall clock | Responses with plan steps |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 25/25 | 0 | 0 | 245.47s | 368.28s | 372.0s | 20/25 |
+
+Five of the 25 HTTP 200 responses had no plan steps. The 14 RPM pacing and attempt timings indicate that rate-limit queueing accounted for most of the latency. Gateway attempts totaled 194.10s across 5,461.52s of cumulative request latency. The run measures HTTP completion for the Flash-Lite-only pipeline. The selected Gemini 3.8 pipeline and answer quality were outside the test.
+
+All 25 request IDs and statuses matched the API logs. Both workers handled gateway attempts. All 85 provider attempts returned HTTP 200, comprising 25 analyzer, 25 planner, 30 verifier, and five repair attempts. There were zero retries and zero model fallbacks. Gateway logs and `GET /v1/usage` both recorded 487,425 input tokens and 32,197 output tokens. Redis reserved, confirmed, and uncertain spend were each $0.00 at the end of the run. [Per-request results and ledger reconciliation](live_load_25.json)

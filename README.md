@@ -107,14 +107,15 @@ One step returned by the live selected pipeline for [Scenario 1](examples/scenar
 |---|---|---|
 | Quality and model selection | **Met** | Met on the 22 judged scenarios. Gemini 3.8 v1 passed the quality and hallucination gates. |
 | Three usable live examples | **Met** | 3/3 selected responses were schema-valid and 3/3 contained plan steps. [Example results](examples/README.md) |
-| 25 successful live requests in parallel | **Not met** | The first Flash-Lite burst returned 25 HTTP 504s. The queue-cap retest returned 1 success and 24 HTTP 429s, all with `Retry-After`. |
+| 25 successful live requests in parallel | **Met for Flash-Lite-only HTTP completion** | **25/25 HTTP 200**, 0 HTTP 429, 0 HTTP 504. P50/P95 **245.47s / 368.28s**, wall **372.0s**. Five responses had no plan steps. Latency was dominated by rate-limit queueing. The selected Gemini 3.8 pipeline was outside the test. [Live audit](reports/writeup_inputs.md#25-parallel-live-test-flash-lite-pipeline) |
 | Clean Compose startup | **Met** | Met in the measured environment. The bundled index restored in a clean checkout with fresh volumes and cached build layers. |
 | Python client | Available | `pip install ./client` installs sync and async clients. [SDK guide](client/README.md) |
 
-The load retest used Flash-Lite at its configured **1 RPM**. Flash-Lite keeps the current local caps of **1 RPM** and **250,000 TPM**, with no configured RPD cap. The Gemini 3.8 planner has a separate **5 RPM** free-tier limit. [Checklist](reports/checklist.md) · [Live audit](reports/writeup_inputs.md#live-load-audit)
+The latest burst used local Flash-Lite caps of **14 RPM** and **240,000 TPM**. The selected Gemini 3.8 pipeline was outside this run and has a separate **5 RPM** free-tier limit for its planner. [Earlier live audits](reports/writeup_inputs.md#live-load-audit)
 
 ## Known limits
 
+- Docker Compose defaults to a 500-second rate-limit queue allowance (`MAX_RATE_QUEUE_WAIT_S`) within the 600-second request deadline (`REQUEST_DEADLINE_S`). Requests can spend several minutes waiting for quota admission.
 - The configured free-tier Gemini 3.8 route allows 5 requests per minute and 20 per day per project. Live planning depends on provider availability.
 - Flash-Lite is a weaker fallback. Check `usage.models` to see which model answered. If repair fails, `X-Nubra-Repair: skipped` marks a response containing the items already verified.
 - Recorded live responses are in [examples/](examples/README.md).

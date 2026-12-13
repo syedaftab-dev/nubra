@@ -22,7 +22,7 @@ models:
     quota_scope: model
     context_window: 1048576
     price_per_million_tokens: {input: 0, output: 0}
-    limits: {requests_per_minute: 1, tokens_per_minute: 250000}
+    limits: {requests_per_minute: 14, tokens_per_minute: 240000}
     max_output_tokens: 8192
     extra_body: {reasoning_effort: low}
     max_tokens_param: max_tokens

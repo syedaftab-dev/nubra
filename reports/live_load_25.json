@@ -1,0 +1,363 @@
+{
+  "summary": {
+    "requests": 25,
+    "successes": 25,
+    "status_counts": {
+      "200": 25
+    },
+    "p50_s": 245.47,
+    "p95_s": 368.28,
+    "wall_clock_s": 372.0,
+    "planner_models": {
+      "gemini-3.5-flash-lite": 25
+    },
+    "with_plan_steps": 20
+  },
+  "rows": [
+    {
+      "i": 0,
+      "status": 200,
+      "seconds": 186.16,
+      "retry_after": null,
+      "request_id": "192e093c60ab4a1c89e169a4ca2de7de",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 2,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 1,
+      "status": 200,
+      "seconds": 182.66,
+      "retry_after": null,
+      "request_id": "9fb4930e24eb42b99a4ee797f6495af2",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 0,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 2,
+      "status": 200,
+      "seconds": 312.92,
+      "retry_after": null,
+      "request_id": "2e9fdaea9b494ee993b36a7404afa381",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 3,
+      "status": 200,
+      "seconds": 313.33,
+      "retry_after": null,
+      "request_id": "02b77ff90cd948b1ab3a9b087942a934",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 2,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 4,
+      "status": 200,
+      "seconds": 303.84,
+      "retry_after": null,
+      "request_id": "9bfe77f180594c21ae585b04efd2b01a",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 2,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 5,
+      "status": 200,
+      "seconds": 248.84,
+      "retry_after": null,
+      "request_id": "e74e236c6a6c41fca8c606574cb0a201",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 6,
+      "status": 200,
+      "seconds": 64.94,
+      "retry_after": null,
+      "request_id": "f71e40bd1e494c6eaa2b781932e3d523",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 2,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 7,
+      "status": 200,
+      "seconds": 64.86,
+      "retry_after": null,
+      "request_id": "a5f4ffba83b743bcbc18078e8b7919d2",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 0,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 8,
+      "status": 200,
+      "seconds": 248.41,
+      "retry_after": null,
+      "request_id": "497a920800ee481a9cdebcd67280642d",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 9,
+      "status": 200,
+      "seconds": 246.28,
+      "retry_after": null,
+      "request_id": "d8fa7809d41040dfafd752a23832cca6",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 2,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 10,
+      "status": 200,
+      "seconds": 305.0,
+      "retry_after": null,
+      "request_id": "87783028db7c4de28837a831f18824c4",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 11,
+      "status": 200,
+      "seconds": 368.28,
+      "retry_after": null,
+      "request_id": "f7ce0bbb1fcc4c3cb6c9359645ecc30c",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 12,
+      "status": 200,
+      "seconds": 126.06,
+      "retry_after": null,
+      "request_id": "c61c6437ca7f47249b4e53ce4bb84dda",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 13,
+      "status": 200,
+      "seconds": 185.12,
+      "retry_after": null,
+      "request_id": "d362cf55cc144f02a5743a6945528c83",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 14,
+      "status": 200,
+      "seconds": 188.64,
+      "retry_after": null,
+      "request_id": "715d934af6954a9bb60ffc0aa4f67111",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 15,
+      "status": 200,
+      "seconds": 245.47,
+      "retry_after": null,
+      "request_id": "aebe6da5520c41acab114e7f55e6b919",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 0,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 16,
+      "status": 200,
+      "seconds": 121.64,
+      "retry_after": null,
+      "request_id": "434858ed7da4444c9599cf22faf18f22",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 17,
+      "status": 200,
+      "seconds": 251.11,
+      "retry_after": null,
+      "request_id": "76605d2432ea4fa3944e5586afdd6ec3",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 0,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 18,
+      "status": 200,
+      "seconds": 127.51,
+      "retry_after": null,
+      "request_id": "a385d96c09c341ebb4a48fbc4aa86c7e",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 19,
+      "status": 200,
+      "seconds": 371.84,
+      "retry_after": null,
+      "request_id": "199e4057f7e943a2999acab345fc1b45",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 2,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 20,
+      "status": 200,
+      "seconds": 64.61,
+      "retry_after": null,
+      "request_id": "c1ca78c16bf94a91820a655d920d1fc3",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 21,
+      "status": 200,
+      "seconds": 308.7,
+      "retry_after": null,
+      "request_id": "3c2e3e71594f4ee4a471f52f1a8c2bf1",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 22,
+      "status": 200,
+      "seconds": 244.12,
+      "retry_after": null,
+      "request_id": "70c19de928d74424adfcc1b37689a12e",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 0,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 23,
+      "status": 200,
+      "seconds": 66.88,
+      "retry_after": null,
+      "request_id": "6817c053f3924fffa68a6fdb37df16f3",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    },
+    {
+      "i": 24,
+      "status": 200,
+      "seconds": 314.3,
+      "retry_after": null,
+      "request_id": "961c0ba2c5f04f5faa213ffe91a2d3e1",
+      "mode": "live",
+      "repair_skipped": false,
+      "plan_steps": 1,
+      "planner_model": "gemini-3.5-flash-lite"
+    }
+  ],
+  "audit": {
+    "worker_pids": [
+      9,
+      10
+    ],
+    "logged_api_status_counts": {
+      "200": 25
+    },
+    "logged_api_requests": 25,
+    "matching_response_ids": 25,
+    "response_statuses_match_logs": true,
+    "live_response_modes": {
+      "live": 25
+    },
+    "matched_gateway_attempts": 85,
+    "attempt_stages": {
+      "analyzer": 25,
+      "planner": 25,
+      "verifier": 30,
+      "repair": 5
+    },
+    "attempt_models": {
+      "gemini-rag-lite": 85
+    },
+    "known_attempt_tokens": {
+      "input_tokens": 487425,
+      "output_tokens": 32197
+    },
+    "logged_provider_status_counts": {
+      "200": 85
+    },
+    "logged_attempt_failures": {},
+    "reported_api_errors": {},
+    "http_429_retry_after_count": 0,
+    "retries": 0,
+    "fallbacks": 0,
+    "ledger_before": {
+      "budget_usd": 5.0,
+      "confirmed_usd": 0.0,
+      "reserved_usd": 0.0,
+      "uncertain_usd": 0.0,
+      "remaining_usd": 5.0,
+      "known_input_tokens": 0,
+      "known_output_tokens": 0
+    },
+    "ledger_after": {
+      "budget_usd": 5.0,
+      "confirmed_usd": 0.0,
+      "reserved_usd": 0.0,
+      "uncertain_usd": 0.0,
+      "remaining_usd": 5.0,
+      "known_input_tokens": 487425,
+      "known_output_tokens": 32197
+    },
+    "tokens_reconcile": true,
+    "reserved_balance_zero": true
+  },
+  "configuration": {
+    "mode": "live",
+    "planner_mode": "retrieval",
+    "model": "gemini-3.5-flash-lite",
+    "pipeline": "config/pipeline.yaml",
+    "selection_loaded": false,
+    "workers": 2,
+    "requests_per_minute": 14,
+    "tokens_per_minute": 240000,
+    "maximum_rate_queue_wait_seconds": 500,
+    "request_deadline_seconds": 600,
+    "base_url": "http://127.0.0.1:18031"
+  }
+}

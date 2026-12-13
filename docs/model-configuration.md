@@ -54,4 +54,4 @@ docker compose up -d --force-recreate api
 
 To verify a live credential, use the explicit one-model probe only after confirming provider permission and account limits: `uv run --env-file .env python -m planner.cli models check --live --model <registry-id>`. It sends a synthetic prompt. Do not use regulatory content in a provider probe.
 
-The current Flash-Lite ceilings are 1 request and 250,000 tokens per minute, with no configured requests-per-day cap. Treat these as local settings and check your provider project before changing them. Gemini 3.8 uses a separate window with 5 RPM, 250,000 TPM, and 20 RPD, reset at midnight America/Los_Angeles.
+The current Flash-Lite ceilings are 14 requests and 240,000 tokens per minute, with no configured requests-per-day cap. Treat these as local settings and check your provider project before changing them. Gemini 3.8 uses a separate window with 5 RPM, 250,000 TPM, and 20 RPD, reset at midnight America/Los_Angeles.
