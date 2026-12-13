@@ -4,15 +4,18 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 from decimal import Decimal
 from pathlib import Path
 
+from pydantic import ValidationError
 from qdrant_client import AsyncQdrantClient
 
 from planner.bootstrap import DEFAULT_ARTIFACT, bootstrap, export_index
 from planner.documents import InputError
 from planner.embeddings import LocalEmbeddings
+from planner.gateway.contracts import GatewayError
 from planner.indexer import ChunkConfig, CorpusPaths, ingest, write_json
 from planner.knowledge import DEVELOPMENT_COLLECTION, KNOWLEDGE_COLLECTION, published_manifest
 from planner.retrieval import EvidenceFilter, Retriever
@@ -210,6 +213,35 @@ async def run(args: argparse.Namespace) -> dict | list:
         await client.close()
 
 
+def optimizer_error_message(error: ValueError | GatewayError) -> str:
+    if isinstance(error, ValidationError):
+        message = "; ".join(
+            f"{'.'.join(map(str, entry['loc']))}: {entry['msg']}"
+            for entry in error.errors(include_input=False, include_context=False, include_url=False)
+        )
+    elif isinstance(error, GatewayError):
+        message = str(error.as_api_error()["error"]["message"])
+    else:
+        message = str(error)
+
+    # Registry credential variables can have operator-defined names.
+    secrets = {
+        value
+        for name, value in os.environ.items()
+        if value
+        and (len(value) >= 8 or re.search(r"KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL", name, re.I))
+    }
+    for value in sorted(secrets, key=len, reverse=True):
+        message = message.replace(value, "[redacted]")
+    message = re.sub(r"(://)[^\s/@]+@", r"\1[redacted]@", message)
+    message = re.sub(
+        r"""(?i)(\bbearer\s+|(?:[\w-]*(?:api[_-]?key|token|secret|password|credential))\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,&;]+)""",
+        r"\1[redacted]",
+        message,
+    )
+    return " ".join(message.split()) or f"Local command failed ({type(error).__name__})."
+
+
 def main() -> int:
     args = parse_args()
     try:
@@ -218,7 +250,12 @@ def main() -> int:
         print(str(exc), file=sys.stderr)
         return 1
     except Exception as exc:
-        print(f"Local command failed ({type(exc).__name__}).", file=sys.stderr)
+        message = (
+            optimizer_error_message(exc)
+            if args.command == "optimize" and isinstance(exc, (ValueError, GatewayError))
+            else f"Local command failed ({type(exc).__name__})."
+        )
+        print(message, file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=True, indent=2))
     if args.command == "optimize":
