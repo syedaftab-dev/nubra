@@ -58,8 +58,10 @@ Compose and the example environment default to `PLAN_MODE=live`. Add `GEMINI_API
 **2. Start.**
 
 ```sh
-docker compose up --build
+docker compose up
 ```
+
+Run `docker compose up --build` only if you ran an older version before and want to refresh the image.
 
 Compose starts the API, Redis, Qdrant, and a one-shot bootstrap job. Wait for HTTP 200 from `/readyz` before planning. A clean checkout with fresh volumes reached readiness in **63.27 seconds** using the prebuilt index and cached Docker build layers. First-time downloads and full ingestion can add time. [Health](http://localhost:8000/healthz) · [Readiness](http://localhost:8000/readyz) · [Startup measurements](reports/fast_start.md)
 
@@ -166,21 +168,31 @@ The checked-in selection references the shipped models. With a different registr
 
 ### Run optimize
 
-Place the supplied corpus in `data/raw/` as in Quick start. Run the tools in Compose so they can reach Redis and Qdrant by service name. The optimizer mounts `config/` and `reports/` writable.
+The assignment command is installed as the `optimize` console script.
 
 ```sh
-docker compose build optimize evaluate ingest
-docker compose run --rm optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
-docker compose up -d --force-recreate api
+optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 ```
 
-The default outputs are `reports/optimize.csv` and, when a configuration qualifies, `config/selected.yaml`. The CSV records tried combinations with quality, final hallucination, serving cost per answer, and p50/p95 latency. A custom `MODEL_SELECTED_PATH` changes the selection destination. Run the API recreation command after writing a live selection so workers load it.
+From the repository root, use Compose to reach Redis and Qdrant by service name. The `optimize` service uses the installed `optimize` entrypoint and mounts `config/` and `reports/` writable.
+
+```sh
+docker compose run --rm optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
+```
+
+On a host that can reach Redis and an already bootstrapped Qdrant index, export `REDIS_URL` and `QDRANT_URL` with host-reachable endpoints. Export your model and approval variables from the previous section. Use a populated local embedding cache at `data/processed/models`, or point `NUBRA_EMBEDDING_CACHE` to its location.
+
+```sh
+uv run optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
+```
+
+`docker compose run --rm optimize --help` and `uv run optimize --help` show the same CLI help. The command writes `reports/optimize.csv` and, when a configuration qualifies, `config/selected.yaml`. The CSV includes `quality`, `hallucination`, `cost_per_answer_usd`, `p50_latency_ms`, and `p95_latency_ms` for tried combinations. A custom `MODEL_SELECTED_PATH` changes the selection destination. Run `docker compose up -d --force-recreate api` after writing a live selection so workers load it.
 
 The shipped optimizer caps each case at **$0.05**. If you remove the cap from `config/optimizer-live.yaml`, it derives a conservative ceiling from registry tariffs, token limits, and stage output caps. Budget preflight can reduce the screening sample and take fewer configurations through full evaluation. The fixed judge comes from `stages.judge.model`. With no explicit candidate lists, the optimizer considers every enabled registry model for analyzer, planner, and verifier.
 
 A new run archives old reports under `reports/archive/previous-<UTC timestamp>/`. A matching run identity reuses saved case results. Use a new `--run-id` for a fresh budget. Live runtime depends on model latency, candidate count, quota, and cache reuse. Free-tier quotas can leave incomplete trials. Exit **2** means no combination passed, and the existing selection stays in place.
 
-For a smoke test, set `PLAN_MODE=mock` in `.env` and run the same optimizer command in a scratch checkout. Mock scores are fixture results. A mock selection is labeled and ignored by live serving. `--saved-rag` is a separate historical replay mode.
+For a smoke test, use a scratch checkout and set `PLAN_MODE=mock`. The fixture registry and pipeline are `config/models-mock.yaml` and `config/pipeline-mock.yaml`. Set these through `MODEL_REGISTRY_PATH` and `MODEL_PIPELINE_PATH` in `.env` for Compose or in the host environment for `uv`. Mock scores are fixture results. A mock selection is labeled and ignored by live serving. `--saved-rag` is a separate historical replay mode.
 
 ### Run the evaluation
 
@@ -192,17 +204,26 @@ Use a new output directory and run ID. This evaluates the configured serving sel
 
 ### Run the tests
 
+In a public clone, skip the provenance test that requires the private holdout file.
+
 ```sh
-uv run --locked pytest
+uv run --locked pytest -k 'not test_local_evaluation_jsonl_and_provenance'
 uv run --locked ruff check
 ```
 
 On Windows, use a fresh temporary directory outside the repository for pytest.
 
 ```powershell
-uv run --locked pytest -p no:cacheprovider --basetemp "$env:TEMP/nubra-pytest-$PID"
+uv run --locked pytest -p no:cacheprovider --basetemp "$env:TEMP/nubra-pytest-$PID" -k 'not test_local_evaluation_jsonl_and_provenance'
 ```
 
+With the private holdout file available locally, omit the `-k` filter to run the provenance test too.
+
+### Install the Python client
+
+```sh
+pip install ./client
+```
 
 ## Reports index
 
