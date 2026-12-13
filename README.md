@@ -29,15 +29,19 @@ Nubra is a FastAPI service that answers Indian algorithmic-trading compliance qu
 | Margin above 0.80 | **0.0013** |
 | Weakest component | scenario-specific correctness, **ST 0.545** |
 
-Prompts were tuned on these same 22 scenarios. [Final evaluation](reports/final_results.md)
+These are saved retrieval evaluation results. Prompts were tuned on these same 22 scenarios, and the holdout was excluded from tuning and selection. The earlier full-context Flash-Lite run was a separate partial experiment with 21/22 cases and mean Q 0.496. [Final evaluation](reports/final_results.md)
 
 At list prices, serving averaged **$0.008824** per answer with Flash-Lite v1 and **$0.017839** with Gemini 3.8 v1. Flash-Lite v1 scored Q 0.493, so meeting the bar required the stronger planner. These estimates include repair and exclude judging. Actual charges on the configured free routes were zero. [Optimizer results](reports/optimize.csv)
 
-> **Fallback.** If the selected planner cannot complete a live request, serving can fall back to the weaker Gemini Flash-Lite model. The measured **Q 0.8013** applies to the evaluated Gemini 3.8 configuration with fallback disabled. Check `usage.models` to see which model answered each stage.
+### Live model routing
+
+Compose loads `config/models.yaml` and `config/pipeline.yaml`, then overlays the checked-in `config/selected.yaml`. Gemini 3.8 Flash plans with prompt v1, Flash-Lite analyzes and verifies, and the fixed Groq judge is configured for evaluation. Pointing `MODEL_SELECTED_PATH` at an absent file uses the base Flash-Lite pipeline for all three serving stages with empty fallback chains.
+
+The selected live planner can fall back to Flash-Lite after retryable upstream failures. The analyzer and verifier can fall back to Gemini 3.8. Repair uses the model that produced the draft and the judge stays fixed. The measured **Q 0.8013** applies to the fixed-model evaluation with routing fallback disabled. Check `usage.models` for the model used at each stage.
 
 ## Quick start
 
-**1. Configure.** Install Docker with Compose v2 and place the supplied corpus in `data/raw/`. Copy `.env.example` to `.env`:
+**1. Configure.** Install Docker with Compose v2 and place the supplied corpus in `data/raw/` with the manifest filenames and hashes. Bootstrap validates the bundled index against those files. Copy `.env.example` to `.env`.
 
 ```powershell
 # PowerShell
@@ -49,7 +53,7 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-Add `GEMINI_API_KEY` for Flash-Lite, `GEMINI_API_KEY_2` for the selected Gemini 3.8 planner, and `GROQ_API_KEY` for the fixed judge entry required by the live pipeline. Set `LIVE_PROCESSING_APPROVED=true` once your provider accounts are authorized to process the supplied data. [Model and key setup](docs/model-configuration.md)
+Compose and the example environment default to `PLAN_MODE=live`. Add `GEMINI_API_KEY` for Flash-Lite, `GEMINI_API_KEY_2` for Gemini 3.8, and `GROQ_API_KEY` for the fixed judge entry that live startup validates. Set `LIVE_PROCESSING_APPROVED=true` once your provider accounts are authorized to process the supplied data. For a local fixture run without provider keys, set `PLAN_MODE=mock`. [Model and key setup](docs/model-configuration.md)
 
 **2. Start.**
 
@@ -57,11 +61,12 @@ Add `GEMINI_API_KEY` for Flash-Lite, `GEMINI_API_KEY_2` for the selected Gemini 
 docker compose up --build
 ```
 
-A clean checkout with fresh volumes reached readiness in **63.27 seconds** using the prebuilt index and cached Docker build layers. First-time image and model downloads can add time. Check [health](http://localhost:8000/healthz) and [readiness](http://localhost:8000/readyz). [Startup measurement](reports/fast_start.md)
+Compose starts the API, Redis, Qdrant, and a one-shot bootstrap job. Wait for HTTP 200 from `/readyz` before planning. A clean checkout with fresh volumes reached readiness in **63.27 seconds** using the prebuilt index and cached Docker build layers. First-time downloads and full ingestion can add time. [Health](http://localhost:8000/healthz) · [Readiness](http://localhost:8000/readyz) · [Startup measurements](reports/fast_start.md)
 
 **3. Try it.** Open [Swagger UI](http://localhost:8000/docs), choose **POST /v1/plan**, then select **Try it out** and submit the sample request. Swagger provides the testing interface.
 
-This can take 1-2 minutes so please wait.
+Live latency varies with provider response time and quota waits. The default Compose request deadline is 600 seconds.
+
 ```json
 {
   "scenario": "A stockbroker wants to let its retail clients run their own Python strategies through its trading API. What must it do?"
@@ -71,7 +76,7 @@ This can take 1-2 minutes so please wait.
 
 ## Live example
 
-One step returned by the live selected pipeline for [Scenario 1](examples/scenario1.json).
+One step from the recorded Gemini 3.8 v1 response for Scenario 1. The saved examples used an isolated live run with its own timeout settings. [Scenario 1](examples/scenario1.json) · [Example run details](examples/README.md)
 
 ```json
 {
@@ -119,7 +124,7 @@ The latest burst used local Flash-Lite caps of **14 RPM** and **240,000 TPM**. T
 
 - Docker Compose defaults to a 500-second rate-limit queue allowance (`MAX_RATE_QUEUE_WAIT_S`) within the 600-second request deadline (`REQUEST_DEADLINE_S`). Requests can spend several minutes waiting for quota admission.
 - The configured free-tier Gemini 3.8 route allows 5 requests per minute and 20 per day per project. Live planning depends on provider availability.
-- Flash-Lite is a weaker fallback. Check `usage.models` to see which model answered. If repair fails, `X-Nubra-Repair: skipped` marks a response containing the items already verified.
+- Flash-Lite is a weaker planner fallback. If the repair generation call fails with a recoverable provider or output error, `X-Nubra-Repair: skipped` marks the response assembled from already verified items. A response can contain zero plan steps when verification supports none.
 - Recorded live responses are in [examples/](examples/README.md).
 
 ## Reproduce and verify
@@ -128,21 +133,21 @@ For the mock evaluation command, use the supplied scenario file and a locally re
 
 ```sh
 uv run python -m planner.evaluation --mock --eval eval/scenarios.jsonl --output data/processed/eval --run-id smoke
-uv run optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
+uv run optimize --saved-rag --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5 --output data/processed/optimizer-review --selected data/processed/optimizer-review/selected.yaml
 uv run --locked pytest
 uv run --locked ruff check
 ```
 
-Use `--saved-rag` to restrict optimization to local saved judgments.
+The saved-results command requires local judgment artifacts under `data/processed/rag-final/saved/` and writes review outputs to a separate directory. Bare `optimize` can start a new optimizer run when those artifacts are absent.
 
-# Reports index
+## Reports index
 
 | Question | File |
 |---|---|
 | How good are the answers? | [final_results.md](./reports/final_results.md), [evaluation_cases.csv](./reports/evaluation_cases.csv) |
 | What did the model search try? | [optimize.csv](./reports/optimize.csv) |
 | Does `docker compose up` work? | [fast_start.md](./reports/fast_start.md), [live_fallback.md](./reports/live_fallback.md) |
-| What happens under load? | [writeup_inputs.md](./reports/writeup_inputs.md#live-load-audit) |
+| What happens under load? | [25-request Flash-Lite run](reports/writeup_inputs.md#25-parallel-live-test-flash-lite-pipeline), [earlier load runs](reports/writeup_inputs.md#live-load-audit) |
 
 
 Older working notes and experiments are in [archive/](./reports/archive/).
