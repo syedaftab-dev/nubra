@@ -195,6 +195,7 @@ class ModelConfig(RegistryModel):
     context_window: PositiveInt | None = None
     max_output_tokens: PositiveInt | None = None
     attempt_timeout_s: float | None = Field(default=None, gt=0, le=1200)
+    planner_retries: int | None = Field(default=None, strict=True, ge=0, le=3)
     shared_quota_group: NonEmptyString | None = None
     quota_scope: Literal["account", "model"] = "account"
     max_tokens_param: OutputParameter | None = None

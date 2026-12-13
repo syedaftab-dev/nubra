@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
@@ -150,11 +151,13 @@ class RequestContext:
         budget: RequestBudget,
         *,
         request_id: str | None = None,
+        on_attempt: Callable[[AttemptUsage], None] | None = None,
     ) -> None:
         self.budget = budget
         self.request_id = request_id or uuid4().hex
         self._attempts: list[AttemptUsage] = []
         self._counter = 0
+        self._on_attempt = on_attempt
         self._repair_claimed = False
 
     def claim_repair(self) -> bool:
@@ -170,6 +173,8 @@ class RequestContext:
 
     def record(self, attempt: AttemptUsage) -> None:
         self._attempts.append(attempt)
+        if self._on_attempt is not None:
+            self._on_attempt(attempt)
 
     @property
     def attempts(self) -> tuple[AttemptUsage, ...]:

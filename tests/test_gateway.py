@@ -627,6 +627,47 @@ async def test_retry_after_and_explicit_retry_bound() -> None:
 
 
 @pytest.mark.asyncio
+async def test_serving_planner_retries_before_fallback_and_preserves_controlled_evaluation():
+    calls, delays = [], []
+    now = monotonic()
+
+    async def sleep(seconds):
+        nonlocal now
+        delays.append(seconds)
+        now += seconds
+
+    def handler(wire):
+        name = json.loads(wire.content)["model"]
+        calls.append(name)
+        if name != "main-provider":
+            return success()
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "1.5"})
+        return httpx.Response(503)
+
+    async with gateway(
+        handler,
+        model(quota_scope="model", planner_retries=2),
+        model("backup", quota_scope="model"),
+        configured_live_models=frozenset({"main", "backup"}),
+        retries_per_model=0,
+        clock=lambda: now,
+        sleep=sleep,
+        jitter=lambda _a, _b: 0,
+    ) as client:
+        result = await client.generate(request(deadline=now + 15), fallback=("backup",))
+        assert result.model_id == "backup"
+        assert calls == ["main-provider"] * 3 + ["backup-provider"]
+        assert delays == [1.5, 2]
+        calls.clear()
+        with pytest.raises(GatewayError, match="quota"):
+            await client.generate(
+                request(deadline=now + 15), optimization=True, fallback=("backup",)
+            )
+        assert calls == ["main-provider"]
+
+
+@pytest.mark.asyncio
 async def test_fallback_cost_order_and_optimization_disables_fallback() -> None:
     calls = []
 

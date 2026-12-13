@@ -2,6 +2,8 @@
 
 The original API request returned HTTP 502. The analyzer logged success as request-wide attempt 1. The planner was logged as attempts 2 and 3, with unknown tokens and durations of 20.01s and 6.47s. The old logs omitted upstream status and error class, so the original 502's upstream code and error body are unavailable.
 
+The current request deadline is 600 seconds and the current Gemini 3.8 attempt timeout is 120 seconds. The two original durations do not establish a timeout or an upstream HTTP 503 or 429. The older reproduction below captured timeouts under the then-effective 20-second limit and is a separate observation.
+
 Assignment Scenario 1 was replayed against the unmodified API runtime inside the Compose API container. The replay returned HTTP 504 and showed the following planner outcomes.
 
 | Request attempt | Planner attempt | HTTP from provider | Error body class | Failure | Duration |

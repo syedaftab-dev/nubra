@@ -70,8 +70,10 @@ def normal_provider(request):
 
 
 @pytest.mark.parametrize("primary_failure", [429, 503, "timeout"])
-def test_planner_fallback_reports_the_model_that_answered(clients, primary_failure):
+def test_planner_fallback_reports_the_model_that_answered(clients, primary_failure, monkeypatch):
     calls = []
+    logger = Mock()
+    monkeypatch.setattr("planner.api.log", logger)
     pipeline = PipelineConfig.model_validate(
         {
             "stages": {
@@ -92,7 +94,27 @@ def test_planner_fallback_reports_the_model_that_answered(clients, primary_failu
                 if primary_failure == "timeout":
                     raise httpx.ReadTimeout("upstream diagnostic must stay internal")
                 headers = {"Retry-After": "120"} if primary_failure == 429 else {}
-                return httpx.Response(primary_failure, headers=headers)
+                label = "RESOURCE_EXHAUSTED" if primary_failure == 429 else "UNAVAILABLE"
+                return httpx.Response(
+                    primary_failure, headers=headers, json={"error": {"status": label}}
+                )
+            (failure,) = [
+                call.kwargs
+                for call in logger.info.call_args_list
+                if call.args == ("model_attempt",) and call.kwargs["stage"] == "planner"
+            ]
+            assert failure["attempt"] == 2 and failure["stage_attempt"] == 1
+            assert failure["provider_status"] == (
+                None if primary_failure == "timeout" else primary_failure
+            )
+            assert (
+                failure["error_class"]
+                == {
+                    429: "resource_exhausted",
+                    503: "unavailable",
+                    "timeout": "ReadTimeout",
+                }[primary_failure]
+            )
             reply = normal_provider(request).json()
             reply["model"] = "actual-backup-version"
             return httpx.Response(200, json=reply)

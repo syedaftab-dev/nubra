@@ -24,7 +24,7 @@ from starlette.responses import JSONResponse, Response
 from planner.config import Settings
 from planner.gateway import RequestContext
 from planner.gateway.accounting import BudgetStore, RateLimiter, RequestBudget
-from planner.gateway.contracts import GatewayError, Stage
+from planner.gateway.contracts import AttemptUsage, GatewayError, Stage
 from planner.gateway.redis_budget import RedisBudgetStore
 from planner.gateway.redis_rate import RedisRateLimiter
 from planner.infrastructure import Infrastructure, create_qdrant_client, create_redis_client
@@ -255,7 +255,36 @@ def create_app(
         cap = config.max_cost_per_request_usd
         if body.max_cost_usd is not None:
             cap = min(cap, body.max_cost_usd)
-        context = RequestContext(RequestBudget(cap), request_id=request.state.request_id)
+        stage_attempts: Counter[Stage] = Counter()
+        request_id = request.state.request_id
+
+        def log_attempt(attempt: AttemptUsage) -> None:
+            stage_attempts[attempt.stage] += 1
+            log.info(
+                "model_attempt",
+                request_id=request_id,
+                mode=config.plan_mode,
+                worker_pid=getpid(),
+                stage=attempt.stage,
+                model_id=attempt.model_id,
+                attempt=attempt.attempt_number,
+                stage_attempt=stage_attempts[attempt.stage],
+                outcome=attempt.outcome,
+                error_type=attempt.error_type,
+                error_class=attempt.provider_error_class
+                or attempt.error_type
+                or ("CancelledError" if attempt.outcome == "cancelled" else None),
+                provider_status=attempt.provider_status,
+                provider_error_class=attempt.provider_error_class,
+                provider_hint=attempt.provider_hint,
+                input_tokens=attempt.input_tokens,
+                output_tokens=attempt.output_tokens,
+                confirmed_cost_usd=str(attempt.confirmed_cost),
+                uncertain_cost_usd=str(attempt.uncertain_cost),
+                latency_ms=attempt.latency_ms,
+            )
+
+        context = RequestContext(RequestBudget(cap), request_id=request_id, on_attempt=log_attempt)
         deadline = started + config.request_deadline_s
         timer = asyncio.timeout(config.request_deadline_s)
         try:
@@ -268,30 +297,6 @@ def create_app(
             if timer.expired():
                 raise GatewayError("deadline_exceeded") from exc
             raise
-        finally:
-            stage_attempts: Counter[Stage] = Counter()
-            for attempt in context.attempts:
-                stage_attempts[attempt.stage] += 1
-                log.info(
-                    "model_attempt",
-                    request_id=context.request_id,
-                    mode=config.plan_mode,
-                    worker_pid=getpid(),
-                    stage=attempt.stage,
-                    model_id=attempt.model_id,
-                    attempt=attempt.attempt_number,
-                    stage_attempt=stage_attempts[attempt.stage],
-                    outcome=attempt.outcome,
-                    error_type=attempt.error_type,
-                    provider_status=attempt.provider_status,
-                    provider_error_class=attempt.provider_error_class,
-                    provider_hint=attempt.provider_hint,
-                    input_tokens=attempt.input_tokens,
-                    output_tokens=attempt.output_tokens,
-                    confirmed_cost_usd=str(attempt.confirmed_cost),
-                    uncertain_cost_usd=str(attempt.uncertain_cost),
-                    latency_ms=attempt.latency_ms,
-                )
         return assemble_response(
             final["result"], context, latency_ms=round((monotonic() - started) * 1000, 3)
         )

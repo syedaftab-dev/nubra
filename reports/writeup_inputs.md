@@ -39,3 +39,18 @@ Both 25-request bursts ran on the Flash-Lite route at its configured **1 RPM**. 
 All 24 rate-limit responses included `Retry-After`. The queue cap shortened time to rejection. The 25-way live completion requirement remains unmet. The first run reconciled 33,298 known tokens and $0.00 in confirmed charges. The retest also reconciled known tokens, recorded no gateway retries, and ended with a $0.00 reserved balance. [Original audit](live_load.json) · [Retest audit](live_load_retest.json)
 
 Prompts and fixes were tuned on these same 22 cases. The holdout stayed sealed. Groq GPT-OSS 120B was fixed for judging; key labels and token counts are in final_results.md.
+
+## Live Scenario 1 after the planner retry update
+
+On December 13, 2026, the one-worker `nubra-retries-final` Compose stack started with fresh Redis and Qdrant volumes and reached readiness with HTTP 200. The request deadline was 600 seconds, with a 120-second Gemini 3.8 attempt limit.
+
+| Run | API status | Analyzer | Planner | Verifier | Repair | End-to-end |
+| --- | --- | --- | --- | --- | --- | ---: |
+| Clean-stack request | 502 | Gemini 3.5 Flash-Lite | Gemini 3.8 Flash | Gemini 3.5 Flash-Lite | Gemini 3.8 Flash, upstream 503 | 69.68s |
+| Recheck on the same stack | 200 | Gemini 3.5 Flash-Lite | Gemini 3.5 Flash-Lite fallback | Gemini 3.5 Flash-Lite | Gemini 3.5 Flash-Lite, invalid repair output | 204.82s |
+
+The initial analyzer, planner and verifier each received upstream HTTP 200. Request-wide attempt 2 was logged as planner attempt 1. The repair call returned upstream HTTP 503 with the sanitized class `unavailable` after 6.87 seconds. The API named `repair` and `provider_error` in its 502 response. This confirms a provider-side failure on this request. The upstream cause of the older 502 is still unknown. [Earlier diagnosis](live_fallback.md)
+
+On the recheck, Gemini 3.8 returned upstream HTTP 429 with class `resource_exhausted` on planner attempt 1. The gateway classified the response as a daily quota rejection and switched to Flash-Lite without retrying Gemini 3.8. Flash-Lite returned upstream HTTP 200 on planner attempt 2.
+
+The schema-valid recheck response reported Flash-Lite for all four stages in `usage.models`. It returned zero plan steps and recorded 27,768 input tokens and 1,971 output tokens. The repair attempt returned HTTP 200 from the provider and failed schema validation. The HTTP 200 demonstrates live fallback and describes one smoke response. The measured Q 0.8013 is from the fixed Gemini 3.8 evaluation.

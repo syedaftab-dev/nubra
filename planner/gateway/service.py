@@ -519,6 +519,17 @@ class ModelGateway:
         for index, model_id in enumerate(candidates):
             current = request
             retries = 0
+            model = self.registry.models.get(model_id)
+            planner_retries = (
+                model.config.planner_retries
+                if model
+                and model_id in self._configured_live
+                and request.stage == "planner"
+                and not optimization
+                else None
+            )
+            retry_limit = self._retries if planner_retries is None else planner_retries
+            backoff = 0.1 if planner_retries is None else 1.0
             while True:
                 self._remaining(request.deadline)
                 prepared = None
@@ -563,6 +574,12 @@ class ModelGateway:
                     if (
                         error.code == "rate_limited"
                         and prepared is not None
+                        and not (
+                            planner_retries is not None
+                            and error.provider_status is not None
+                            and error.retryable
+                            and (error.retry_after or 0) <= self._max_rate_queue_wait_s
+                        )
                         and any(
                             candidate.quota_group != prepared.model.quota_group
                             for alternate in candidates[index + 1 :]
@@ -591,9 +608,11 @@ class ModelGateway:
                             }
                         )
                         continue
-                    if request.stage == "repair" or not error.retryable or retries >= self._retries:
+                    if request.stage == "repair" or not error.retryable or retries >= retry_limit:
                         break
-                    delay = max(0.1 * (2**retries) + self._jitter(0, 0.1), error.retry_after or 0)
+                    delay = max(
+                        backoff * (2**retries) + self._jitter(0, 0.1), error.retry_after or 0
+                    )
                     retries += 1
                     if not await self._wait(delay, request.deadline):
                         break
