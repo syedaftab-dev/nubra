@@ -64,6 +64,7 @@ class GatewayError(Exception):
         retry_after: float | None = None,
         definitive_rejection: bool = False,
         provider_hint: str | None = None,
+        provider_error_class: str | None = None,
     ) -> None:
         self.code = code
         self.status_code, message = ERRORS[code]
@@ -72,10 +73,26 @@ class GatewayError(Exception):
         self.retry_after = retry_after
         self.definitive_rejection = definitive_rejection
         self.provider_hint = provider_hint
+        self.provider_error_class = provider_error_class
+        self.stage: Stage | None = None
         super().__init__(message)
 
     def as_api_error(self) -> dict[str, dict[str, str | bool]]:
-        return {"error": {"type": self.code, "message": str(self), "retryable": self.retryable}}
+        detail: dict[str, str | bool] = {
+            "type": self.code,
+            "message": str(self),
+            "retryable": self.retryable,
+        }
+        if self.stage is not None:
+            detail["stage"] = self.stage
+            detail["cause"] = (
+                "quota"
+                if self.provider_hint
+                in {"requests_per_day", "provider_daily_quota", "provider_quota"}
+                else self.code
+            )
+            detail["message"] = f"{self.stage.capitalize()} failed. {self}"
+        return {"error": detail}
 
 
 class BudgetExceeded(GatewayError):
@@ -110,6 +127,8 @@ class AttemptUsage(BaseModel):
     usage_status: UsageStatus
     error_type: ErrorType | None = None
     provider_status: int | None = None
+    provider_error_class: str | None = None
+    provider_hint: str | None = None
 
 
 class UsageSummary(BaseModel):

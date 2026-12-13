@@ -3,13 +3,14 @@ import json
 import logging
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from time import monotonic
 
 import httpx
 import pytest
 from pydantic import ValidationError
 
-from planner.config import ModelLimits, ModelRegistry, TokenPrice
+from planner.config import ModelLimits, ModelRegistry, TokenPrice, load_model_registry
 from planner.gateway import LLMRequest, Message, ModelGateway, RequestContext
 from planner.gateway.accounting import (
     InMemoryBudgetStore,
@@ -18,7 +19,7 @@ from planner.gateway.accounting import (
     reserve_cost,
     token_cost,
 )
-from planner.gateway.adapters import retry_after
+from planner.gateway.adapters import response_error, retry_after
 from planner.gateway.contracts import BudgetExceeded, GatewayError
 from planner.gateway.probe import verify_live_catalog
 from planner.gateway.provider_fixture import GEMINI_BASE, PROBE_OUTPUT_CAP, fixture_messages
@@ -113,6 +114,32 @@ async def test_configured_connect_timeout_is_used_for_provider_dispatch():
     ) as client:
         await client.generate_json(request(deadline=monotonic() + 30), SmokeResult)
     assert observed == [15]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("configured", "remaining", "expected"), [(True, 200, 120), (True, 8, 8), (False, 200, 20)]
+)
+async def test_model_timeout_extends_serving_only_and_respects_request_deadline(
+    configured, remaining, expected
+):
+    observed = []
+    now = monotonic()
+
+    def reply(wire):
+        observed.append(wire.extensions["timeout"]["read"])
+        return success()
+
+    async with ModelGateway(
+        registry(model(attempt_timeout_s=120)),
+        InMemoryBudgetStore(Decimal(1)),
+        InMemoryRateLimiter(),
+        transport=httpx.MockTransport(reply),
+        configured_live_models=frozenset({"main"}) if configured else frozenset(),
+        clock=lambda: now,
+    ) as client:
+        await client.generate_json(request(deadline=now + remaining), SmokeResult)
+    assert observed == [expected]
 
 
 def test_runtime_requires_explicit_processing_and_billing_approval(monkeypatch):
@@ -935,6 +962,59 @@ def test_pipeline_switch_selection_and_skip(tmp_path) -> None:
     selected.write_text("stages: {judge: backup}\n", encoding="utf-8")
     with pytest.raises(ValueError, match="fixed judge"):
         load_pipeline(path, definitions, selected_path=selected)
+
+
+def test_serving_selection_has_explicit_alternates_and_preserves_the_fixed_judge():
+    config = Path("config")
+    pipeline = load_pipeline(
+        config / "pipeline.yaml",
+        load_model_registry(config / "models.yaml"),
+        selected_path=config / "selected.yaml",
+    )
+    assert pipeline.route("planner").model == "gemini-rag-planner"
+    assert pipeline.route("planner").fallback == ("gemini-rag-lite",)
+    assert (
+        pipeline.route("analyzer").fallback
+        == pipeline.route("verifier").fallback
+        == ("gemini-rag-planner",)
+    )
+    assert pipeline.route("judge").model == "groq-rag-judge"
+    assert pipeline.route("judge").fallback == ()
+
+
+def test_provider_error_metadata_uses_only_sanitized_class_and_retry_info():
+    error = response_error(
+        httpx.Response(
+            429,
+            json=[
+                {
+                    "error": {
+                        "status": "RESOURCE_EXHAUSTED",
+                        "message": "Per day quota exceeded for sensitive-project-id",
+                        "details": [
+                            {
+                                "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                                "retryDelay": "12.5s",
+                            }
+                        ],
+                    }
+                }
+            ],
+        )
+    )
+    assert error.code == "rate_limited"
+    assert error.provider_status == 429
+    assert error.provider_error_class == "resource_exhausted"
+    assert error.provider_hint == "provider_daily_quota"
+    assert error.retry_after == 12.5 and not error.retryable
+    error.stage = "planner"
+    detail = error.as_api_error()["error"]
+    assert detail["stage"] == "planner" and detail["cause"] == "quota"
+    assert "sensitive-project-id" not in str(detail)
+    assert (
+        response_error(httpx.Response(503, json={"error": {"type": "secret"}})).provider_error_class
+        == "other_json_error"
+    )
 
 
 @pytest.mark.asyncio

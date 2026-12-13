@@ -8,6 +8,8 @@ Nubra is a FastAPI service that answers Indian algorithmic-trading compliance qu
 
 At list prices, serving averaged **$0.008824** per answer with Flash-Lite v1 and **$0.017839** with Gemini 3.8 v1. Flash-Lite v1 scored Q 0.493, so meeting the bar required the stronger planner. These estimates include repair and exclude judging. Actual charges on the configured free routes were zero. [Optimizer results](reports/optimize.csv)
 
+If the selected planner cannot complete a live request, serving can fall back to the weaker Gemini Flash-Lite model. The measured **Q 0.8013** applies to the evaluated Gemini 3.8 configuration with fallback disabled. Check `usage.models` to see which model answered each stage.
+
 ## Quick start
 
 1. Install Docker with Compose v2 and place the supplied corpus in `data/raw/`. Copy `.env.example` to `.env` with `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` on Linux/macOS. Add `GEMINI_API_KEY` for Flash-Lite, `GEMINI_API_KEY_2` for the selected Gemini 3.8 planner, and `GROQ_API_KEY` for the fixed judge entry required by the live pipeline. Set `LIVE_PROCESSING_APPROVED=true` once your provider accounts are authorized to process the supplied data. [Model and key setup](docs/model-configuration.md)

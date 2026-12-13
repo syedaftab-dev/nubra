@@ -62,7 +62,7 @@ if op == 'dispatch' then
         if not day_boundary then return {'day_changed'} end
         redis.call('ZREMRANGEBYSCORE', daily, '-inf', day_boundary)
         if not redis.call('ZSCORE', daily, id) and redis.call('ZCARD', daily) >= day_cap then
-            return {'daily_limit'}
+            return {'daily_limit', ttl}
         end
         redis.call('ZADD', daily, 'NX', score, id)
         redis.call('PEXPIRE', daily, ttl)
@@ -79,10 +79,10 @@ local day_cap = tonumber(ARGV[6])
 local limits = ARGV[3] .. ':' .. ARGV[4]
 if day_cap > 0 then
     limits = limits .. ':' .. ARGV[6]
-    local day_boundary = day_window(ARGV[7], ARGV[8])
+    local day_boundary, ttl = day_window(ARGV[7], ARGV[8])
     if not day_boundary then return {'day_changed'} end
     redis.call('ZREMRANGEBYSCORE', daily, '-inf', day_boundary)
-    if redis.call('ZCARD', daily) >= day_cap then return {'daily_limit'} end
+    if redis.call('ZCARD', daily) >= day_cap then return {'daily_limit', ttl} end
 end
 if count > 0 and previous ~= limits then return {'invalid'} end
 local used, amounts = 0, {}
@@ -144,9 +144,13 @@ class RedisRateLimiter:
                 result = await self.client.eval(WINDOW_SCRIPT, len(keys), *keys, *args)
             if isinstance(result, list) and result:
                 tag = result[0].decode("ascii") if isinstance(result[0], bytes) else result[0]
-                if tag in ("ok", "daily_limit", "day_changed") and len(result) == 1:
+                if tag in ("ok", "day_changed") and len(result) == 1:
                     return tag, None
-                if tag in ("wait", "admitted") and len(result) == 2 and type(result[1]) is int:
+                if (
+                    tag in ("wait", "admitted", "daily_limit")
+                    and len(result) == 2
+                    and type(result[1]) is int
+                ):
                     return tag, result[1]
         except (RedisError, TimeoutError, OSError, UnicodeError):
             pass
@@ -177,8 +181,10 @@ class RedisRateLimiter:
             return RateAdmission(group, id_, value, zone)
         if tag == "wait" and value is not None and 0 < value <= WINDOW_MS:
             raise GatewayError("rate_limited", retry_after=value / 1000)
-        if tag == "daily_limit":
-            raise GatewayError("rate_limited", provider_hint="requests_per_day")
+        if tag == "daily_limit" and value is not None and value > 0:
+            raise GatewayError(
+                "rate_limited", retry_after=value / 1000, provider_hint="requests_per_day"
+            )
         raise GatewayError("accounting_unavailable")
 
     async def reconcile(
@@ -198,7 +204,7 @@ class RedisRateLimiter:
 
     async def mark_dispatched(self, admission: RateAdmission) -> None:
         for _ in range(2):
-            tag, _ = await self._run(
+            tag, value = await self._run(
                 admission.group,
                 "dispatch",
                 admission.id,
@@ -206,7 +212,9 @@ class RedisRateLimiter:
             )
             if tag != "day_changed":
                 break
-        if tag == "daily_limit":
-            raise GatewayError("rate_limited", provider_hint="requests_per_day")
+        if tag == "daily_limit" and value is not None and value > 0:
+            raise GatewayError(
+                "rate_limited", retry_after=value / 1000, provider_hint="requests_per_day"
+            )
         if tag != "ok":
             raise GatewayError("accounting_unavailable")

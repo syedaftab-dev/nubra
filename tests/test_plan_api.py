@@ -1,4 +1,5 @@
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -10,10 +11,13 @@ from fastapi.testclient import TestClient
 from qdrant_client import models
 from redis.exceptions import ConnectionError as RedisConnectionError
 from test_amendment_planner import QUOTE, chunk, resolver
+from test_gateway import gateway as build_test_gateway
+from test_gateway import model
 from test_verification import payload, response, step
 
 from planner.api import create_app
 from planner.config import Settings
+from planner.gateway.routing import PipelineConfig
 from planner.retrieval import Retriever
 from planner.runtime import PlanRuntime
 from planner.workflow import compile_workflow
@@ -21,7 +25,7 @@ from planner.workflow import compile_workflow
 clients = test_api.clients
 
 
-def app_for(clients, provider, *, price=0, embedding_error=None, workers=1):
+def app_for(clients, provider, *, price=0, embedding_error=None, workers=1, gateway_factory=None):
     redis, qdrant = clients
     settings = Settings(plan_mode="mock", workers=workers)
     hit = chunk("live", "old", 2)
@@ -35,7 +39,11 @@ def app_for(clients, provider, *, price=0, embedding_error=None, workers=1):
         embeddings.query.side_effect = embedding_error
         embeddings.token_count = Mock(side_effect=lambda text: len(text.split()))
         retriever = Retriever(client, embeddings)
-        gateway = mock_gateway(provider, context_window=32768, price=price)
+        gateway = (
+            gateway_factory(provider)
+            if gateway_factory
+            else mock_gateway(provider, context_window=32768, price=price)
+        )
         return PlanRuntime(
             compile_workflow(config, gateway, retriever, resolver()),
             gateway,
@@ -59,6 +67,52 @@ def normal_provider(request):
     if "analysis" in data:
         return mock_reply({"plan": [step()], "not_allowed": [], "open_questions": []})
     return response(data)
+
+
+@pytest.mark.parametrize("primary_failure", [429, 503, "timeout"])
+def test_planner_fallback_reports_the_model_that_answered(clients, primary_failure):
+    calls = []
+    pipeline = PipelineConfig.model_validate(
+        {
+            "stages": {
+                "analyzer": {"model": "backup", "max_output_tokens": 1200},
+                "planner": {"model": "main", "max_output_tokens": 1200, "fallback": ["backup"]},
+                "verifier": {"model": "backup", "max_output_tokens": 1200},
+                "judge": {"model": "backup", "max_output_tokens": 1200},
+            }
+        }
+    )
+
+    def provider(request):
+        data = payload(request)
+        if "analysis" in data:
+            model_id = json.loads(request.content)["model"]
+            calls.append(model_id)
+            if model_id == "main-provider":
+                if primary_failure == "timeout":
+                    raise httpx.ReadTimeout("upstream diagnostic must stay internal")
+                headers = {"Retry-After": "120"} if primary_failure == 429 else {}
+                return httpx.Response(primary_failure, headers=headers)
+            reply = normal_provider(request).json()
+            reply["model"] = "actual-backup-version"
+            return httpx.Response(200, json=reply)
+        return normal_provider(request)
+
+    def make_gateway(handler):
+        return build_test_gateway(
+            handler,
+            model(quota_scope="model"),
+            model("backup", quota_scope="model"),
+            pipeline=pipeline,
+            retries_per_model=1 if primary_failure == 429 else 0,
+        )
+
+    app, _ = app_for(clients, provider, gateway_factory=make_gateway)
+    with TestClient(app) as client:
+        result = client.post("/v1/plan", json={"scenario": "Check API access."})
+    assert result.status_code == 200, result.text
+    assert calls == ["main-provider", "backup-provider"]
+    assert {"step": "planner", "model": "actual-backup-version"} in result.json()["usage"]["models"]
 
 
 def test_graph_compiles_once_and_returns_assignment_shape(clients):

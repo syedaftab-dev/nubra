@@ -177,6 +177,7 @@ class PipelineConfig(RegistryModel):
 
 class SelectedConfig(RegistryModel):
     stages: dict[StageName, str | None]
+    fallbacks: dict[Literal["analyzer", "planner", "verifier"], tuple[str, ...]] | None = None
     mode: Literal["deterministic_mock"] | None = None
     planner_prompt_version: Literal["v1", "v2", "v3"] | None = None
     quality_bar_met: bool | None = None
@@ -220,6 +221,8 @@ def load_pipeline(
                 route["fallback"] = None
             elif route["fallback"]:
                 route["fallback"] = tuple(value for value in route["fallback"] if value != model_id)
+        for stage, fallbacks in (selection.fallbacks or {}).items():
+            document["stages"][stage]["fallback"] = fallbacks
     pipeline = PipelineConfig.model_validate(document)
     for stage in ("analyzer", "planner", "verifier", "judge"):
         route = getattr(pipeline.stages, stage)

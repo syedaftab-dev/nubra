@@ -515,7 +515,8 @@ class ModelGateway:
         corrected = False
         cooldown: dict[str, float] = {}
         last_error = GatewayError("missing_model")
-        for model_id in self._candidates(request, optimization=optimization, fallback=fallback):
+        candidates = self._candidates(request, optimization=optimization, fallback=fallback)
+        for index, model_id in enumerate(candidates):
             current = request
             retries = 0
             while True:
@@ -534,7 +535,9 @@ class ModelGateway:
                         update={"latency_ms": round((self._clock() - started) * 1000, 3)}
                     ), result
                 except GatewayError as error:
-                    last_error = error
+                    error.stage = request.stage
+                    if error.code != "missing_model" or last_error.code == "missing_model":
+                        last_error = error
                     if request.single_attempt:
                         raise
                     if error.code in {
@@ -557,6 +560,17 @@ class ModelGateway:
                             )
                     if error.retry_after is not None and prepared is not None:
                         cooldown[prepared.model.quota_group] = self._clock() + error.retry_after
+                    if (
+                        error.code == "rate_limited"
+                        and prepared is not None
+                        and any(
+                            candidate.quota_group != prepared.model.quota_group
+                            for alternate in candidates[index + 1 :]
+                            if (candidate := self.registry.models.get(alternate)) is not None
+                            and alternate not in self._disabled
+                        )
+                    ):
+                        break
                     if (
                         schema is not None
                         and not corrected
@@ -584,6 +598,7 @@ class ModelGateway:
                     if not await self._wait(delay, request.deadline):
                         break
         self._remaining(request.deadline)
+        last_error.stage = request.stage
         raise last_error
 
     async def _attempt(
@@ -604,7 +619,11 @@ class ModelGateway:
                 )
                 break
             except GatewayError as error:
-                if error.code != "rate_limited" or error.retry_after is None:
+                if (
+                    error.code != "rate_limited"
+                    or error.retry_after is None
+                    or error.provider_hint == "requests_per_day"
+                ):
                     raise
                 delay = error.retry_after
                 queue_left = queue_deadline - self._clock()
@@ -616,7 +635,7 @@ class ModelGateway:
                     0.1, max(0.0, min(queue_left, self._remaining(request.deadline)) - delay) / 2
                 )
                 if not await self._wait(delay + self._jitter(0, jitter), request.deadline):
-                    raise GatewayError("deadline_exceeded") from None
+                    raise error from None
             except Exception:
                 self._accounting_failed = True
                 raise GatewayError("accounting_unavailable") from None
@@ -641,7 +660,11 @@ class ModelGateway:
             self._remaining(request.deadline)
             if isinstance(self.limiter, DispatchRateLimiter):
                 await self.limiter.mark_dispatched(admission)
-            time_limit = min(self._remaining(request.deadline), self._timeout)
+            model = prepared.model.config
+            model_timeout = model.attempt_timeout_s if model.id in self._configured_live else None
+            time_limit = min(
+                self._remaining(request.deadline), max(self._timeout, model_timeout or 0)
+            )
             number = request.context.next_attempt()
             try:
                 async with asyncio.timeout(time_limit):
@@ -697,10 +720,14 @@ class ModelGateway:
                         if exhausted:
                             raise GatewayError("output_exhausted", retryable=True) from exc
                         raise
-            except (httpx.TimeoutException, TimeoutError):
-                error = GatewayError("timeout", retryable=True)
-            except httpx.HTTPError:
-                error = GatewayError("connection_error", retryable=True)
+            except (httpx.TimeoutException, TimeoutError) as exc:
+                error = GatewayError(
+                    "timeout", retryable=True, provider_error_class=type(exc).__name__
+                )
+            except httpx.HTTPError as exc:
+                error = GatewayError(
+                    "connection_error", retryable=True, provider_error_class=type(exc).__name__
+                )
             except GatewayError as exc:
                 error = exc
             if error is not None:
@@ -759,6 +786,8 @@ class ModelGateway:
                     usage_status=usage_status,
                     error_type=error.code if error else None,
                     provider_status=provider_status,
+                    provider_error_class=error.provider_error_class if error else None,
+                    provider_hint=error.provider_hint if error else None,
                 )
                 if number is not None
                 else None

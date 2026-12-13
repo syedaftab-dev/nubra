@@ -194,6 +194,7 @@ class ModelConfig(RegistryModel):
     notional_pricing: bool = False
     context_window: PositiveInt | None = None
     max_output_tokens: PositiveInt | None = None
+    attempt_timeout_s: float | None = Field(default=None, gt=0, le=1200)
     shared_quota_group: NonEmptyString | None = None
     quota_scope: Literal["account", "model"] = "account"
     max_tokens_param: OutputParameter | None = None

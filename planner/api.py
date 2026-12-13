@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from http import HTTPStatus
@@ -23,7 +24,7 @@ from starlette.responses import JSONResponse, Response
 from planner.config import Settings
 from planner.gateway import RequestContext
 from planner.gateway.accounting import BudgetStore, RateLimiter, RequestBudget
-from planner.gateway.contracts import GatewayError
+from planner.gateway.contracts import GatewayError, Stage
 from planner.gateway.redis_budget import RedisBudgetStore
 from planner.gateway.redis_rate import RedisRateLimiter
 from planner.infrastructure import Infrastructure, create_qdrant_client, create_redis_client
@@ -172,8 +173,12 @@ def create_app(
     @app.exception_handler(GatewayError)
     async def handle_gateway_error(_request: Request, exc: GatewayError) -> JSONResponse:
         headers = (
-            {"Retry-After": str(max(1, ceil(exc.retry_after)))}
-            if exc.code == "rate_limited" and exc.retry_after is not None
+            {
+                "Retry-After": str(
+                    max(1, ceil(exc.retry_after if exc.retry_after is not None else 60))
+                )
+            }
+            if exc.code == "rate_limited"
             else None
         )
         return JSONResponse(exc.as_api_error(), status_code=exc.status_code, headers=headers)
@@ -264,7 +269,9 @@ def create_app(
                 raise GatewayError("deadline_exceeded") from exc
             raise
         finally:
+            stage_attempts: Counter[Stage] = Counter()
             for attempt in context.attempts:
+                stage_attempts[attempt.stage] += 1
                 log.info(
                     "model_attempt",
                     request_id=context.request_id,
@@ -273,7 +280,12 @@ def create_app(
                     stage=attempt.stage,
                     model_id=attempt.model_id,
                     attempt=attempt.attempt_number,
+                    stage_attempt=stage_attempts[attempt.stage],
                     outcome=attempt.outcome,
+                    error_type=attempt.error_type,
+                    provider_status=attempt.provider_status,
+                    provider_error_class=attempt.provider_error_class,
+                    provider_hint=attempt.provider_hint,
                     input_tokens=attempt.input_tokens,
                     output_tokens=attempt.output_tokens,
                     confirmed_cost_usd=str(attempt.confirmed_cost),

@@ -114,14 +114,16 @@ async def test_calendar_daily_limit_expires_at_its_midnight_boundary(ledger, mon
         ticket = await limiter.acquire("calendar-model", limits, 40)
         await limiter.mark_dispatched(ticket)
         assert await first.zscore(keys[-1], "previous-day") is None
-        with pytest.raises(GatewayError, match="quota"):
+        with pytest.raises(GatewayError, match="quota") as daily:
             await limiter.acquire("calendar-model", limits, 40)
+        assert daily.value.provider_hint == "requests_per_day"
+        assert 0 < daily.value.retry_after <= 86400
     finally:
         await first.delete(*keys)
 
 
 @pytest.mark.asyncio
-async def test_gateway_shared_group_deadline_and_token_violation(ledger):
+async def test_gateway_shared_group_rate_limit_and_token_violation(ledger):
     first, _, namespace = ledger
     limits = {"requests_per_minute": 1, "tokens_per_minute": 10000}
     limiter = RedisRateLimiter(first, namespace=namespace)
@@ -142,7 +144,8 @@ async def test_gateway_shared_group_deadline_and_token_violation(ledger):
             assert list((await first.hgetall(keys[1])).values()) == [b"3344"]
             with pytest.raises(GatewayError) as blocked:
                 await gw.generate(request("second"))
-            assert blocked.value.code == "deadline_exceeded"
+            assert blocked.value.code == "rate_limited"
+            assert blocked.value.retry_after > 0
             transport.assert_called_once()
         finally:
             await first.delete(*keys)

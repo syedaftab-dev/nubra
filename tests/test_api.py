@@ -191,6 +191,28 @@ async def test_rate_limit_handler_preserves_retry_after_header():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "hint", "status", "cause", "header"),
+    [
+        ("provider_error", None, 502, "provider_error", None),
+        ("timeout", None, 504, "timeout", None),
+        ("rate_limited", None, 429, "rate_limited", "60"),
+        ("rate_limited", "provider_daily_quota", 429, "quota", "60"),
+    ],
+)
+async def test_stage_error_reports_safe_cause(code, hint, status, cause, header):
+    from planner.gateway.contracts import GatewayError
+
+    app = create_app(Settings.from_env({}))
+    error = GatewayError(code, provider_hint=hint)
+    error.stage = "planner"
+    response = await app.exception_handlers[GatewayError](None, error)
+    assert response.status_code == status
+    assert response.headers.get("Retry-After") == header
+    assert f'"stage":"planner","cause":"{cause}"'.encode() in response.body
+
+
+@pytest.mark.asyncio
 async def test_stalled_redis_probe_is_bounded(
     clients: tuple[AsyncMock, AsyncMock], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -7,4 +7,8 @@ stages:
   planner: gemini-rag-planner
   verifier: gemini-rag-lite
   judge: groq-rag-judge
+fallbacks:
+  analyzer: [gemini-rag-planner]
+  planner: [gemini-rag-lite]
+  verifier: [gemini-rag-planner]
 planner_prompt_version: v1

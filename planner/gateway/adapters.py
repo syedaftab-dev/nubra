@@ -161,13 +161,64 @@ def response_error(response: httpx.Response) -> GatewayError:
     status = response.status_code
     code: ErrorType
     hint = None
-    if status in {401, 403}:
-        code = "authentication"
-    elif status == 429:
+    body_class = None
+    description = ""
+    delay = retry_after(response.headers.get("Retry-After"))
+    if len(response.content) <= 65536:
+        try:
+            body = response.json()
+            if isinstance(body, list) and body:
+                body = body[0]
+            error = _mapping(_mapping(body).get("error"))
+            labels = [
+                value.lower()
+                for key in ("status", "type", "code")
+                if isinstance((value := error.get(key)), str)
+            ]
+            allowed = {
+                "resource_exhausted",
+                "unavailable",
+                "internal",
+                "deadline_exceeded",
+                "permission_denied",
+                "unauthenticated",
+                "invalid_argument",
+                "not_found",
+                "rate_limit_error",
+                "rate_limit_exceeded",
+                "insufficient_quota",
+                "overloaded_error",
+            }
+            body_class = next((label for label in labels if label in allowed), "other_json_error")
+            message = error.get("message")
+            description = " ".join([*labels, message.lower() if isinstance(message, str) else ""])
+            # Gemini exposes RetryInfo in the JSON body when Retry-After is absent.
+            if (
+                delay is None
+                and status == 429
+                and isinstance(details := error.get("details"), list)
+            ):
+                for item in details:
+                    if _mapping(item).get("@type") == "type.googleapis.com/google.rpc.RetryInfo":
+                        value = item.get("retryDelay")
+                        if isinstance(value, str) and value.endswith("s"):
+                            delay = retry_after(value[:-1])
+                            break
+        except (ValueError, RecursionError):
+            body_class = "non_json_error"
+    if status == 429 or (
+        status == 403 and body_class in {"resource_exhausted", "insufficient_quota"}
+    ):
         code = "rate_limited"
+        if any(marker in description for marker in ("per day", "per_day", "daily")):
+            hint = "provider_daily_quota"
+        elif body_class == "insufficient_quota" or "quota" in description:
+            hint = "provider_quota"
+    elif status in {401, 403}:
+        code = "authentication"
     elif status == 404:
         code = "missing_model"
-    elif status == 408:
+    elif status in {408, 504}:
         code = "timeout"
     elif status >= 500 or not 400 <= status < 500:
         code = "provider_error"
@@ -175,43 +226,37 @@ def response_error(response: httpx.Response) -> GatewayError:
         code = "budget_exceeded"
     else:
         code = "invalid_request"
-        if status in {400, 413, 422} and len(response.content) <= 65536:
-            try:
-                error = _mapping(_mapping(response.json()).get("error"))
-                description = " ".join(
-                    value.lower()
-                    for key in ("code", "type", "message")
-                    if isinstance((value := error.get(key)), str)
+        if status in {400, 413, 422}:
+            if any(
+                marker in description
+                for marker in (
+                    "context_length",
+                    "context window",
+                    "context length",
+                    "maximum context",
+                    "input length",
+                    "prompt is too long",
                 )
-                if any(
-                    marker in description
-                    for marker in (
-                        "context_length",
-                        "context window",
-                        "context length",
-                        "maximum context",
-                        "input length",
-                        "prompt is too long",
-                    )
-                ):
-                    code = "context_length"
-                for label, markers in (
-                    ("reasoning_parameter", ("reasoning", "thinking")),
-                    ("output_token_parameter", ("max_tokens", "completion tokens")),
-                    ("routing_price_filter", ("max_price", "pricing", "price filter")),
-                    ("system_role", ("system role", "system message")),
-                    ("model_endpoint", ("endpoint", "provider")),
-                ):
-                    if any(marker in description for marker in markers):
-                        hint = label
-                        break
-            except (ValueError, RecursionError):
-                pass
+            ):
+                code = "context_length"
+            for label, markers in (
+                ("reasoning_parameter", ("reasoning", "thinking")),
+                ("output_token_parameter", ("max_tokens", "completion tokens")),
+                ("routing_price_filter", ("max_price", "pricing", "price filter")),
+                ("system_role", ("system role", "system message")),
+                ("model_endpoint", ("endpoint", "provider")),
+            ):
+                if any(marker in description for marker in markers):
+                    hint = label
+                    break
     return GatewayError(
         code,
         provider_status=status,
-        retry_after=retry_after(response.headers.get("Retry-After")),
-        retryable=status in {408, 429} or status >= 500,
+        retry_after=delay,
+        retryable=(code == "rate_limited" and hint != "provider_daily_quota")
+        or status == 408
+        or status >= 500,
         definitive_rejection=status in {400, 401, 402, 403, 404, 405, 413, 415, 422, 429},
         provider_hint=hint,
+        provider_error_class=body_class,
     )
