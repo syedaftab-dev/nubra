@@ -22,7 +22,8 @@ ENV NUBRA_EMBEDDING_CACHE=/opt/nubra/embeddings
 COPY README.md ./
 COPY planner/ ./planner/
 COPY config/models.yaml config/pipeline.yaml ./config/
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable \
+# Refresh the local wheel when source changes behind a shared uv cache.
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable --reinstall-package nubra-compliance-planner \
     && groupadd --gid 10001 planner \
     && useradd --uid 10001 --gid planner --no-create-home planner
 
