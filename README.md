@@ -59,6 +59,7 @@ Compose starts the API, Redis, Qdrant, and a one-shot bootstrap job. Wait for HT
 
 Live latency varies with provider response time and quota waits. The default Compose request deadline is 600 seconds.
 
+This can take 1-2 minutes please wait for the response.
 ```json
 {
   "scenario": "A stockbroker wants to let its retail clients run their own Python strategies through its trading API. What must it do?"
@@ -152,7 +153,7 @@ stages:
   judge: {model: reviewer, max_output_tokens: 2048, fallback: []}
 ```
 
-Compose reads your keys from `.env` using the variable names in each model's `api_key_env`. The supplied setup uses `GEMINI_API_KEY` for Flash-Lite, `GEMINI_API_KEY_2` for Gemini 3.8, and `GROQ_API_KEY` for the fixed judge. Live runs send relevant excerpts of the public SEBI/NSE documents to configured providers. Live evaluation sends scoring material to the fixed judge. Nonzero routes require `LIVE_BILLING_APPROVED=true`.
+Compose reads your keys from `.env` using each model's `api_key_env`. The supplied setup uses `GEMINI_API_KEY` for Flash-Lite, `GEMINI_API_KEY_2` for Gemini 3.8, and `GROQ_API_KEY` for the fixed judge. Compose and `.env.example` default `LIVE_PROCESSING_APPROVED` and `LIVE_EVALUATION_APPROVED` to `true`. Keep these enabled only if your providers may process the supplied public SEBI/NSE excerpts and your fixed judge may receive evaluation scoring material. Nonzero routes also require `LIVE_BILLING_APPROVED=true`, which defaults to `false`.
 
 The checked-in selection references the shipped models. With a different registry, point `MODEL_SELECTED_PATH` at a new path under `config/` before starting the API. Until a selection is written there, serving uses your base stage mappings. After the optimizer writes a live selection, `docker compose up -d --force-recreate api` reloads it in the API workers. [Detailed model setup](docs/model-configuration.md)
 
@@ -164,13 +165,13 @@ The assignment command is installed as the `optimize` console script.
 optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 ```
 
-Copy `.env.example` to `.env` and add your keys. Run the Compose command from the repository root.
+After Quick start reaches `/readyz`, run the Compose command from the repository root.
 
 ```sh
 docker compose run --rm optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 ```
 
-The equivalent command for a host with access to Redis, Qdrant, and a local embedding cache uses `uv`.
+For a host run, export the model credentials and approvals from your environment, set host-reachable `REDIS_URL` and `QDRANT_URL`, and make the local embedding cache available. Compose already supplies these settings to its tools.
 
 ```sh
 uv run optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
@@ -178,9 +179,11 @@ uv run optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 
 `docker compose run --rm optimize --help` and `uv run optimize --help` show the same CLI help. The command writes `reports/optimize.csv` and, when a configuration qualifies, `config/selected.yaml`. The CSV includes `quality`, `hallucination`, `cost_per_answer_usd`, `p50_latency_ms`, and `p95_latency_ms` for tried combinations.
 
-The shipped optimizer caps each case at **$0.05**. Budget preflight can reduce the screening sample and take fewer configurations through full evaluation. The fixed judge comes from `stages.judge.model`. With no explicit candidate lists, the optimizer considers every enabled registry model for analyzer, planner, and verifier.
+The optimizer keeps the judge fixed to `stages.judge.model` and disables inference fallback. It ranks reference combinations by whether their stage calls fit the context and quota ceilings, including demand from stages that share a quota group. It prefers configurations that fit the locally observed daily headroom before ranking by the reference strategy. Provider activity outside this Redis instance can consume additional quota. If a reference hits a quota limit, the optimizer tries an available reference before running sweeps. Every configuration eligible for selection must complete all 22 cases.
 
-A new run archives old reports under `reports/archive/previous-<UTC timestamp>/`. A matching run identity reuses saved case results. Free-tier quotas can leave incomplete trials. Exit **2** means no combination passed, and the existing selection stays in place.
+The shipped case cap is **$0.05**. The **$5** budget also covers judging and uncertain spend. A new run archives prior reports under `reports/archive/previous-<UTC timestamp>/`. The default command performs fresh optimization. `--saved-rag` replays historical judgments and writes separate comparison files under `--output`.
+
+To resume, wait for the reported provider reset and rerun the **same command** in the same checkout. Keep the same `--run-id` (default `local`), output directory, configuration, dataset, index, and Redis volume. The optimizer reuses completed cases and validated calls with matching fingerprints, retries incomplete cases, and retains cumulative Redis spending. Keep `optimizer_calls.jsonl` local. Exit **2** means the run produced no qualifying replacement, including when quotas defer work.
 
 ### Run the evaluation
 
@@ -188,7 +191,7 @@ A new run archives old reports under `reports/archive/previous-<UTC timestamp>/`
 docker compose run --rm evaluate --eval eval/scenarios.jsonl --output reports/eval-run --run-id eval-run
 ```
 
-Use a new output directory and run ID. This evaluates the configured serving selection and writes per-case and aggregate quality, hallucination, cost, and latency data. Add `--mock` for an offline fixture run. Evaluation exits **1** if quality gates fail.
+Use a new output directory and run ID. This evaluates the configured serving selection with fallback disabled and writes per-case and aggregate quality, hallucination, cost, and latency data. Pass `--mock` explicitly for an offline fixture run. Evaluation exits **1** if quality gates fail.
 
 ### Run the tests
 

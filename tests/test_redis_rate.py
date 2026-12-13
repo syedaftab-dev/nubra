@@ -76,9 +76,11 @@ async def test_daily_request_count_is_atomic_at_dispatch_and_model_scoped(ledger
     limits = ModelLimits(requests_per_minute=5, tokens_per_minute=1000, requests_per_day=1)
     keys = clients[0].keys("first-model")
     try:
+        assert await clients[0].remaining_daily_requests("first-model", limits) == 1
         first_attempt, second_attempt = await asyncio.gather(
             *(client.acquire("first-model", limits, 20) for client in clients)
         )
+        assert await clients[1].remaining_daily_requests("first-model", limits) == 1
         result = await asyncio.gather(
             clients[0].mark_dispatched(first_attempt),
             clients[1].mark_dispatched(second_attempt),
@@ -87,6 +89,8 @@ async def test_daily_request_count_is_atomic_at_dispatch_and_model_scoped(ledger
         denials = [value for value in result if isinstance(value, GatewayError)]
         assert len(denials) == 1 and denials[0].provider_hint == "requests_per_day"
         assert await first.zcard(keys[-1]) == 1
+        assert await clients[1].remaining_daily_requests("first-model", limits) == 0
+        assert await clients[1].remaining_daily_requests("second-model", limits) == 1
         other = await clients[1].acquire("second-model", limits, 20)
         await clients[1].mark_dispatched(other)
     finally:
@@ -111,6 +115,7 @@ async def test_calendar_daily_limit_expires_at_its_midnight_boundary(ledger, mon
     )
     try:
         await first.zadd(keys[-1], {"previous-day": start - 1})
+        assert await limiter.remaining_daily_requests("calendar-model", limits) == 1
         ticket = await limiter.acquire("calendar-model", limits, 40)
         await limiter.mark_dispatched(ticket)
         assert await first.zscore(keys[-1], "previous-day") is None
@@ -120,6 +125,24 @@ async def test_calendar_daily_limit_expires_at_its_midnight_boundary(ledger, mon
         assert 0 < daily.value.retry_after <= 86400
     finally:
         await first.delete(*keys)
+
+
+@pytest.mark.asyncio
+async def test_optimizer_quota_pause_cannot_shorten_an_existing_redis_pause(ledger):
+    from planner.optimizer import OptimizerQuota
+
+    first, second, namespace = ledger
+    left = OptimizerQuota(first, RedisRateLimiter(first, namespace=namespace))
+    right = OptimizerQuota(second, RedisRateLimiter(second, namespace=namespace))
+    group = "paused-model"
+    try:
+        await left.defer(group, None, 60)
+        await right.defer(group, None, 1)
+        assert await first.pttl(left.key(group)) > 50_000
+        await right.refresh({group})
+        assert right.blocked(group)
+    finally:
+        await first.delete(left.key(group))
 
 
 @pytest.mark.asyncio

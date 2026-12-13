@@ -135,6 +135,8 @@ def candidate(name, planner, case_ids, prices, config_fingerprint):
 
 def run_saved_optimization(args):
     demo = getattr(args, "demo", False)
+    if args.selected is not None:
+        raise ValueError("Historical replay writes its comparison to --output. Omit --selected.")
     label = "demo: bars chosen after seeing results; below the 0.80 target"
     if demo and args.min_quality not in (0.45, 0.60):
         raise ValueError("Demo bars are 0.45 and 0.60")
@@ -151,7 +153,7 @@ def run_saved_optimization(args):
         raise ValueError("Expected list prices marked notional")
     tag = f"{round(args.min_quality * 100):03d}"
     prefix = f"demo-{tag}-" if demo else RUN_PREFIX
-    path = args.output / ("optimize_demo.csv" if demo else "optimize.csv")
+    path = args.output / ("optimize_demo.csv" if demo else "optimize_saved.csv")
     rows = []
     fields = []
     if path.exists():
@@ -221,11 +223,7 @@ def run_saved_optimization(args):
     writer.writeheader()
     writer.writerows(rows)
     atomic_text(path, result.getvalue())
-    selected_path = (
-        Path(f"config/demo_selected_{tag}.yaml")
-        if demo
-        else (args.selected or Path("config/selected.yaml"))
-    )
+    selected_path = args.output / (f"demo_selected_{tag}.yaml" if demo else "saved_selection.yaml")
     baseline = min(full_candidates) if full_candidates and funded and not demo else None
     if winner or baseline:
         planner = winner[1] if winner else baseline[2]
@@ -248,7 +246,7 @@ def run_saved_optimization(args):
                 },
             }
         )
-        header = f"# {label}" + chr(10) if demo else ""
+        header = f"# {label}\n" if demo else "# Historical replay. No new model calls.\n"
         values = selected.model_dump(exclude_none=True)
         fields_first = {
             key: values[key]
@@ -263,6 +261,7 @@ def run_saved_optimization(args):
         "status": "selected" if winner else "fallback_selected" if baseline else "infeasible",
         "source": "saved retrieval judgments",
         "new_model_calls": 0,
+        "serving_selection_written": False,
         "selected": winner[2] if winner else baseline[3] if baseline else None,
         "quality_bar_met": bool(winner),
         "notional_spend_usd": str(total),

@@ -3,23 +3,29 @@
 import asyncio
 import csv
 import json
+import sys
 from argparse import Namespace
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
+from hashlib import sha256
+from itertools import product
+from math import ceil
 from pathlib import Path
 from re import fullmatch
 from statistics import mean
 from tempfile import NamedTemporaryFile
+from time import time
 from typing import Literal, Self, TypeVar
 
 import httpx
 import yaml
 from pydantic import BaseModel, Field, PositiveInt, model_validator
-from redis.exceptions import RedisError
+from redis.asyncio import Redis
+from redis.exceptions import LockError, RedisError
 
 from planner.amendments import AmendmentResolver
 from planner.config import ModelRegistry, RegistryModel, Settings, load_model_registry
@@ -38,8 +44,14 @@ from planner.gateway import ModelGateway
 from planner.gateway.accounting import MICRO_USD, reserve_cost
 from planner.gateway.contracts import AttemptUsage, GatewayError, LLMRequest, LLMResponse
 from planner.gateway.redis_budget import LedgerStatus, RedisBudgetStore
-from planner.gateway.redis_rate import RedisRateLimiter
-from planner.gateway.routing import PipelineConfig, SelectedConfig, load_pipeline
+from planner.gateway.redis_rate import RedisRateLimiter, daily_bounds
+from planner.gateway.routing import (
+    PipelineConfig,
+    RuntimeRegistry,
+    SelectedConfig,
+    load_pipeline,
+    read_selection,
+)
 from planner.gateway.service import DEFAULT_CONTEXT, validate_json
 from planner.infrastructure import create_qdrant_client, create_redis_client
 from planner.knowledge import KNOWLEDGE_COLLECTION, fingerprint, published_manifest
@@ -57,6 +69,38 @@ from planner.workflow import WorkflowState, compile_workflow
 Stage = Literal["analyzer", "planner", "verifier"]
 STAGES: tuple[Stage, ...] = ("analyzer", "planner", "verifier")
 T = TypeVar("T", bound=BaseModel)
+DAILY_QUOTA_HINTS = {"provider_daily_quota", "requests_per_day"}
+DAILY_PAUSE_SCRIPT = """
+local current = redis.call('PTTL', KEYS[1])
+if current == -1 then return current end
+local proposed = tonumber(ARGV[1])
+if current >= proposed then return current end
+redis.call('SET', KEYS[1], '1', 'PX', proposed)
+return proposed
+"""
+TRIAL_COLUMNS = (
+    "mode",
+    "run_id",
+    "phase",
+    "stage",
+    *STAGES,
+    "status",
+    "trial_error",
+    "case_count",
+    "completed_cases",
+    "quality",
+    "hallucination",
+    "proxy",
+    "proxy_passed",
+    "search_cost_usd",
+    "projected_runtime_cost_usd",
+    "cost_per_answer_usd",
+    "p50_latency_ms",
+    "p95_latency_ms",
+    "cache_hits",
+    "failures",
+    "passed",
+)
 
 
 @dataclass(frozen=True)
@@ -160,26 +204,157 @@ def load_search_config(config_path: Path, registry_path: Path, pipeline_path: Pa
     )
 
 
-@dataclass(frozen=True)
-class CachedCall:
+def reference_order(
+    config: SearchConfig,
+    registry: RuntimeRegistry,
+    unavailable: dict[tuple[str, str], str],
+    case_count: int,
+    saved_counts: dict[Combination, int],
+    *,
+    daily_remaining: dict[str, int] | None = None,
+    deadline_s: float = float("inf"),
+) -> list[Combination]:
+    """Fit the minimum per-case calls across the shared quota groups."""
+    choices = [
+        [model for model in config.candidates[stage] if (stage, model) not in unavailable]
+        for stage in STAGES
+    ]
+    judge = config.pipeline.stages.judge.model
+    if judge is None or ("judge", judge) in unavailable:
+        return []
+    preferred = config.reference()
+
+    def capacity(combination: Combination) -> int | None:
+        pending = case_count - saved_counts.get(combination, 0)
+        calls_per_case: Counter[str] = Counter()
+        tokens: Counter[str] = Counter()
+        room = 2
+        for stage, model_id in {**asdict(combination), "judge": judge}.items():
+            model = registry.models[model_id]
+            group = model.quota_group
+            calls_per_case[group] += 1
+            cap = config.pipeline.route(stage).max_output_tokens
+            tokens[group] += pending * (
+                min(cap, model.config.output_limit or cap)
+                + model.config.token_estimation.overhead_tokens
+            )
+            limits = model.limits
+            calls = pending * calls_per_case[group]
+            if (
+                pending
+                and ((calls_per_case[group] - 1) // limits.requests_per_minute) * 60 >= deadline_s
+            ):
+                return None
+            if limits.requests_per_day is not None and calls > limits.requests_per_day:
+                return None
+            if limits.tokens_per_day is not None and tokens[group] > limits.tokens_per_day:
+                return None
+            remaining = (daily_remaining or {}).get(group)
+            if remaining is not None and remaining < calls:
+                room = min(room, 1 if remaining else 0)
+        return room
+
+    def rank(entry: tuple[Combination, int]) -> tuple:
+        combination, room = entry
+        models = [registry.models[getattr(combination, stage)] for stage in STAGES]
+        return (
+            saved_counts.get(combination, 0) == case_count,
+            room,
+            config.reference_strategy == "configured" and combination == preferred,
+            sum(
+                model.config.price_per_million_tokens.input
+                + model.config.price_per_million_tokens.output
+                for model in models
+            ),
+            saved_counts.get(combination, 0),
+            sum(
+                config.pipeline.route(stage).model == getattr(combination, stage)
+                for stage in STAGES
+            ),
+            min(model.limits.requests_per_minute for model in models),
+            min(model.limits.tokens_per_minute for model in models),
+        )
+
+    combinations = (Combination(*ids) for ids in product(*choices))
+    feasible = ((comb, room) for comb in combinations if (room := capacity(comb)) is not None)
+    return [comb for comb, _ in sorted(feasible, key=rank, reverse=True)]
+
+
+class OptimizerQuota:
+    """Pause an exhausted provider quota group across optimizer invocations."""
+
+    def __init__(self, redis: Redis, limiter: RedisRateLimiter) -> None:
+        self.redis = redis
+        self.limiter = limiter
+        self.resume_at: dict[str, float] = {}
+
+    def key(self, group: str) -> str:
+        return self.limiter.keys(group)[0].removesuffix(":window") + ":optimizer-daily-pause"
+
+    async def refresh(self, groups: set[str]) -> None:
+        try:
+            async with asyncio.timeout(3):
+                for group in groups:
+                    ttl = await self.redis.pttl(self.key(group))
+                    if ttl == -1:
+                        raise GatewayError("accounting_unavailable")
+                    if ttl >= 0:
+                        self.resume_at[group] = time() + max(ttl, 1) / 1000
+        except (RedisError, OSError, TimeoutError) as exc:
+            raise GatewayError("accounting_unavailable") from exc
+
+    def blocked(self, group: str) -> bool:
+        return self.resume_at.get(group, 0) > time()
+
+    async def defer(self, group: str, zone: str | None, retry_after: float | None) -> None:
+        now = time()
+        boundary = daily_bounds(zone)[1] / 1_000_000 if zone else 0
+        delay = retry_after if retry_after is not None else (0 if zone else 86_400)
+        seconds = max(1, boundary - now, delay)
+        try:
+            async with asyncio.timeout(3):
+                ttl = await self.redis.eval(
+                    DAILY_PAUSE_SCRIPT, 1, self.key(group), ceil(seconds * 1000)
+                )
+        except (RedisError, OSError, TimeoutError) as exc:
+            raise GatewayError("accounting_unavailable") from exc
+        if type(ttl) is not int or ttl <= 0:
+            raise GatewayError("accounting_unavailable")
+        self.resume_at[group] = time() + ttl / 1000
+
+
+class CachedCall(RegistryModel):
     response: LLMResponse
     attempts: tuple[AttemptUsage, ...]
 
 
 class ExperimentGateway(ModelGateway):
-    """Reuse validated outputs locally within one optimization process."""
+    """Reuse validated calls within the same fingerprinted optimization run."""
 
-    def __init__(self, *args, index_fingerprint: str, as_of: str, **kwargs):
+    def __init__(
+        self,
+        *args,
+        index_fingerprint: str,
+        as_of: str,
+        quota: OptimizerQuota | None = None,
+        cache_path: Path | None = None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
-        self.cache_version = (1, index_fingerprint, as_of)
+        self.quota = quota
+        self.cache_path = cache_path
+        self.cache_version = (2, index_fingerprint, as_of)
         self.cache: dict[str, CachedCall] = {}
+        if cache_path is not None and cache_path.is_file():
+            for row in read_checkpoint_rows(cache_path):
+                self.cache[row["key"]] = CachedCall.model_validate(row["call"])
         self.begin_case()
 
     def begin_case(self) -> None:
-        self.pending: dict[str, CachedCall] = {}
         self.hits: list[AttemptUsage] = []
         self.hit_count = 0
         self.verification: VerificationBatch | None = None
+        self.rate_failure: dict | None = None
 
     async def generate_json_with_response(
         self,
@@ -199,6 +374,8 @@ class ExperimentGateway(ModelGateway):
                 model.config.model_dump(mode="json"),
                 request.max_output_tokens,
                 request.temperature,
+                request.response_format,
+                request.single_attempt,
                 [message.model_dump(mode="json") for message in request.messages],
                 schema.model_json_schema(),
             ]
@@ -211,17 +388,59 @@ class ExperimentGateway(ModelGateway):
             self.hit_count += 1
         else:
             before = len(request.context.attempts)
-            result, response = await super().generate_json_with_response(
-                request, schema, optimization=True, fallback=()
+            try:
+                if self.quota and not self.quota.blocked(model.quota_group):
+                    await self.quota.refresh({model.quota_group})
+                if self.quota and self.quota.blocked(model.quota_group):
+                    raise GatewayError(
+                        "rate_limited",
+                        provider_hint="provider_daily_quota",
+                        retry_after=self.quota.resume_at[model.quota_group] - time(),
+                    )
+                result, response = await super().generate_json_with_response(
+                    request, schema, optimization=True, fallback=()
+                )
+            except GatewayError as error:
+                if error.code == "rate_limited":
+                    daily = error.provider_hint in DAILY_QUOTA_HINTS
+                    if daily and self.quota and not self.quota.blocked(model.quota_group):
+                        await self.quota.defer(
+                            model.quota_group, model.limits.daily_quota_timezone, error.retry_after
+                        )
+                    self.rate_failure = {
+                        "stage": request.stage,
+                        "model": request.model_id,
+                        "hint": error.provider_hint,
+                        "provider_status": error.provider_status,
+                        "provider_error_class": error.provider_error_class,
+                        "retry_after_s": error.retry_after,
+                        "reset_at_utc": (
+                            datetime.fromtimestamp(
+                                self.quota.resume_at[model.quota_group], UTC
+                            ).isoformat()
+                            if daily and self.quota
+                            else None
+                        ),
+                    }
+                raise
+            entry = CachedCall(
+                response=response.model_copy(
+                    update={"text": result.model_dump_json(by_alias=True)}
+                ),
+                attempts=request.context.attempts[before:],
             )
-            self.pending[key] = CachedCall(response, request.context.attempts[before:])
+            if self.cache_path is not None:
+                append_checkpoint(
+                    self.cache_path, {"key": key, "call": entry.model_dump(mode="json")}
+                )
+            self.cache[key] = entry
         if isinstance(result, VerificationBatch) and self.verification is None:
             self.verification = result
         return result, response
 
     def finish_case(self, row: dict) -> None:
-        if "error" not in row:
-            self.cache.update(self.pending)
+        if self.rate_failure is not None:
+            row["rate_limit"] = self.rate_failure
         projected = [*row["attempts"], *(hit.model_dump(mode="json") for hit in self.hits)]
         row["projected_attempts"] = projected
         row["cache_hits"] = self.hit_count
@@ -372,7 +591,13 @@ def prepare_reports(directory: Path, identity: dict) -> bool:
                 return True
         except (ValueError, UnicodeError):
             pass
-    names = ("optimize.csv", "per_trial_cases.jsonl", "before_after.json", "optimizer_run.json")
+    names = (
+        "optimize.csv",
+        "per_trial_cases.jsonl",
+        "optimizer_calls.jsonl",
+        "before_after.json",
+        "optimizer_run.json",
+    )
     existing = [directory / name for name in names if (directory / name).exists()]
     if existing:
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
@@ -397,6 +622,10 @@ async def search(
     cases_per_category: int = 1,
     additional_finalists: int = 2,
     prior_cases: dict[TrialKey, dict[str, dict]] | None = None,
+    alternate_references: tuple[Combination, ...] = (),
+    unavailable_reason: Callable[[Combination], str | None] | None = None,
+    checkpoint: Callable[[Trial, dict], None] | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> Trial | None:
     finalist_cap = len(cases) * case_cap
     counts: Counter[str] = Counter()
@@ -419,13 +648,27 @@ async def search(
         trial = Trial(phase, combination, [], {}, "insufficient_budget", stage)
         saved = (prior_cases or {}).get((phase, stage, combination), {})
         pending = sum(case.id not in saved for case in selected)
-        for case in selected:
+        if progress:
+            routes = ", ".join(f"{name}={model}" for name, model in asdict(combination).items())
+            progress(f"{phase} trial ({routes}): {len(selected)} cases, {pending} pending")
+        for index, case in enumerate(selected, 1):
             if case.id in saved:
                 trial.rows.append(saved[case.id])
+                if progress:
+                    progress(f"{phase} case {index}/{len(selected)} {case.id}: resumed")
                 continue
             try:
-                if (await budget_status()).remaining < reserve + pending * case_cap:
+                if unavailable_reason and (reason := unavailable_reason(combination)):
+                    trial.error = reason
+                    trial.status = (
+                        "quota_deferred" if reason in DAILY_QUOTA_HINTS else "case_failures"
+                    )
                     break
+                if (await budget_status()).remaining < reserve + pending * case_cap:
+                    trial.error = "insufficient_budget"
+                    break
+                if progress:
+                    progress(f"{phase} case {index}/{len(selected)} {case.id}: running")
                 row = await run_case(combination, case)
             except asyncio.CancelledError:
                 trial.status = "interrupted"
@@ -439,11 +682,22 @@ async def search(
                     if isinstance(exc, RedisError) or trial.error == "accounting_unavailable"
                     else "case_failures"
                 )
+                if isinstance(exc, GatewayError) and exc.provider_hint in DAILY_QUOTA_HINTS:
+                    trial.error = exc.provider_hint
+                    trial.status = "quota_deferred"
                 break
             trial.rows.append(row)
+            if checkpoint:
+                checkpoint(trial, row)
             pending -= 1
             if row.get("error") == "accounting_unavailable":
                 trial.status = "accounting_unavailable"
+                break
+            if row.get("error") == "rate_limited":
+                failure = row.get("rate_limit", {})
+                hint = failure.get("hint")
+                trial.error = hint if hint in DAILY_QUOTA_HINTS else "rate_limited"
+                trial.status = "quota_deferred" if hint in DAILY_QUOTA_HINTS else "case_failures"
                 break
         else:
             projected_rows = [{**row, "attempts": row["projected_attempts"]} for row in trial.rows]
@@ -462,20 +716,53 @@ async def search(
                         for value, floor in zip(trial.metrics, floors, strict=True)
                     )
                 )
+        if progress:
+            progress(
+                f"{phase} trial: {trial.status}" + (f" ({trial.error})" if trial.error else "")
+            )
         record(trial)
         return trial
 
-    has_changes = additional_finalists > 0 and any(
-        set(candidates[stage]) - {getattr(reference, stage)} for stage in STAGES
-    )
-    baseline = await evaluate(
-        "reference", reference, cases, reserve=finalist_cap if has_changes else Decimal(0)
-    )
-    if baseline.status != "completed":
+    for index, candidate in enumerate((reference, *alternate_references)):
+        has_changes = additional_finalists > 0 and any(
+            set(candidates[stage]) - {getattr(candidate, stage)} for stage in STAGES
+        )
+        if index:
+            saved = (prior_cases or {}).get(("reference", None, candidate), {})
+            pending = sum(case.id not in saved for case in cases)
+            if pending and unavailable_reason and unavailable_reason(candidate):
+                continue
+            if has_changes:
+                try:
+                    has_changes = (
+                        await budget_status()
+                    ).remaining >= finalist_cap + pending * case_cap
+                except (GatewayError, RedisError, TimeoutError):
+                    record(
+                        Trial(
+                            "reference",
+                            candidate,
+                            [],
+                            {},
+                            "accounting_unavailable",
+                            error="accounting_unavailable",
+                        )
+                    )
+                    return None
+        baseline = await evaluate(
+            "reference", candidate, cases, reserve=finalist_cap if has_changes else Decimal(0)
+        )
+        if baseline.status == "completed":
+            reference = candidate
+            break
+        if baseline.error not in {*DAILY_QUOTA_HINTS, "rate_limited", "insufficient_budget"}:
+            return None
+    else:
         return None
     if not has_changes:
         return baseline if baseline.report.get("passed") else None
     control = [row for row in baseline.rows if row["id"] in subset_ids]
+    control_quality = mean(row["quality"] for row in control)
     substitutions: dict[Stage, str] = {}
     for stage in STAGES:
         accepted = []
@@ -493,10 +780,14 @@ async def search(
             )
             if trial.status == "accounting_unavailable":
                 return None
-            if trial.proxy_passed and trial.cost < cost_floor:
-                accepted.append((trial.cost, model))
+            if trial.proxy_passed:
+                quality = trial.report["quality"]
+                if baseline.report["passed"] and trial.cost < cost_floor:
+                    accepted.append((trial.cost, -quality, model))
+                elif not baseline.report["passed"] and quality > control_quality:
+                    accepted.append((-quality, trial.cost, model))
         if accepted:
-            substitutions[stage] = min(accepted, key=lambda item: item[0])[1]
+            substitutions[stage] = min(accepted)[2]
 
     finalists = [baseline]
     if substitutions:
@@ -540,13 +831,123 @@ def atomic_text(path: Path, content: str) -> None:
 
 
 def publish_selection(
-    path: Path, selected: Trial | None, *, mode: Literal["deterministic_mock"] | None = None
+    path: Path,
+    selected: Trial | None,
+    *,
+    mode: Literal["deterministic_mock"] | None = None,
+    config: SearchConfig | None = None,
+    min_quality: float = 0.80,
 ) -> None:
-    if selected is not None and selected.report.get("passed"):
-        document = SelectedConfig.model_validate(
-            {"stages": asdict(selected.combination), "mode": mode}
+    if selected is None or selected.status != "completed" or not selected.report.get("passed"):
+        return
+    existing = read_selection(path)
+    if mode == "deterministic_mock" and existing is not None and existing.mode is None:
+        return
+    stages = asdict(selected.combination)
+    document = SelectedConfig.model_validate({"stages": stages, "mode": mode})
+    if config is not None:
+        enabled = {model.id for model in config.models.models if model.enabled}
+        fallbacks = {}
+        for stage in STAGES:
+            previous = (existing.fallbacks or {}).get(stage, ()) if existing else ()
+            base = config.pipeline.route(stage).fallback or ()
+            fallbacks[stage] = tuple(
+                model
+                for model in dict.fromkeys((*previous, *base))
+                if model in enabled and model != stages[stage]
+            )
+        document = document.model_copy(
+            update={
+                "fallbacks": fallbacks,
+                "planner_prompt_version": config.pipeline.planner_prompt_version,
+                "quality_bar_met": True,
+                "measured_quality": selected.report["quality"],
+                "quality_bar": min_quality,
+                "reason": "Cheapest fully evaluated combination passing all gates in this search",
+            }
         )
-        atomic_text(path, yaml.safe_dump(document.model_dump(exclude_none=True)))
+    atomic_text(path, yaml.safe_dump(document.model_dump(exclude_none=True)))
+
+
+def checkpoint_fingerprint(settings: Settings) -> str:
+    sources = Path(__file__).parent
+    files = (
+        "evaluation.py",
+        "workflow.py",
+        "analyzer.py",
+        "planning.py",
+        "pipeline.py",
+        "completion.py",
+        "full_context.py",
+        "mock_models.py",
+        "plan_api.py",
+        "verification.py",
+        "citations.py",
+        "quote_matching.py",
+        "amendments.py",
+        "retrieval.py",
+        "gateway/adapters.py",
+        "gateway/contracts.py",
+        "gateway/service.py",
+    )
+    return fingerprint(
+        {
+            "checkpoint_version": 1,
+            "sources": {
+                file: sha256((sources / file).read_text(encoding="utf-8").encode()).hexdigest()
+                for file in files
+            },
+            "amendments": sha256(
+                Path("config/amendments.yaml").read_text(encoding="utf-8").encode()
+            ).hexdigest(),
+            "settings": settings.model_dump(
+                mode="json",
+                include={
+                    "planner_mode",
+                    "retrieval_profile",
+                    "sparse_context_chunks",
+                    "sparse_context_tokens",
+                    "sparse_total_evidence_tokens",
+                    "request_deadline_s",
+                    "max_rate_queue_wait_s",
+                },
+            ),
+        }
+    )
+
+
+def read_checkpoint_rows(path: Path) -> Iterator[dict]:
+    with path.open("r+b") as stream:
+        while line := stream.readline():
+            if not line.endswith(b"\n"):
+                # A killed process can leave the last append incomplete.
+                stream.truncate(stream.tell() - len(line))
+                break
+            try:
+                row = json.loads(line)
+                if not isinstance(row, dict):
+                    raise ValueError
+            except (UnicodeError, ValueError) as exc:
+                raise InputError(
+                    "Invalid optimizer checkpoint. Keep it for review and choose a separate "
+                    "--output with the same run ID to reevaluate within the existing budget."
+                ) from exc
+            yield row
+
+
+def load_checkpoints(path: Path) -> dict[TrialKey, dict[str, dict]]:
+    saved: dict[TrialKey, dict[str, dict]] = {}
+    for row in read_checkpoint_rows(path):
+        trial, case = row["trial"], row["case"]
+        if "error" not in case:
+            key = trial["phase"], trial["stage"], Combination(*(trial[stage] for stage in STAGES))
+            saved.setdefault(key, {})[case["id"]] = case
+    return saved
+
+
+def append_checkpoint(path: Path, row: dict) -> None:
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(row, allow_nan=False) + "\n")
 
 
 async def run_optimizer(args: Namespace) -> dict:
@@ -554,12 +955,24 @@ async def run_optimizer(args: Namespace) -> dict:
         raise ValueError("Use a positive search budget and a quality gate from 0.80 to 1.00")
     if not fullmatch(r"[A-Za-z0-9_-]{1,70}", args.run_id):
         raise ValueError("Use an alphanumeric run ID with optional underscores or hyphens")
-    cases = load_cases(args.eval)
+    try:
+        cases = load_cases(args.eval)
+    except OSError as error:
+        raise InputError("Cannot read the evaluation dataset. Check --eval.") from error
     defaults = Settings.from_env()
     registry_path = args.registry or defaults.model_registry_path
     pipeline_path = args.pipeline or defaults.model_pipeline_path
     selected_path = args.selected or defaults.model_selected_path
-    config = load_search_config(args.config, registry_path, pipeline_path)
+    try:
+        config = load_search_config(args.config, registry_path, pipeline_path)
+    except OSError as error:
+        raise InputError(
+            "Cannot read optimizer settings, model registry or pipeline YAML."
+        ) from error
+    except yaml.YAMLError as error:
+        raise InputError(
+            "Invalid YAML in optimizer settings, model registry or pipeline."
+        ) from error
     settings = defaults.model_copy(
         update={
             "as_of_date": cases[0].as_of_date,
@@ -576,7 +989,7 @@ async def run_optimizer(args: Namespace) -> dict:
             raise InputError("Set the credential for pipeline.yaml stages.judge.model in .env.")
         require_judge_permission(settings, registry, config.pipeline)
     quota = {}
-    unavailable = {}
+    unavailable: dict[tuple[str, str], str] = {}
     for stage in (*STAGES, "judge"):
         route = config.pipeline.route(stage)
         for model_id in config.candidates[stage] if stage != "judge" else (route.model,):
@@ -586,12 +999,12 @@ async def run_optimizer(args: Namespace) -> dict:
                 continue
             cap = min(route.max_output_tokens, model.config.output_limit or route.max_output_tokens)
             limits = model.limits
-            if limits.tokens_per_minute is not None and (
-                cap + model.config.token_estimation.overhead_tokens > limits.tokens_per_minute
-            ):
-                unavailable[(stage, model_id)] = "rate_limited"
+            minimum = cap + model.config.token_estimation.overhead_tokens
+            if minimum > limits.tokens_per_minute:
+                unavailable[(stage, model_id)] = "reservation_exceeds_tpm"
+            elif minimum > (model.config.context_window or DEFAULT_CONTEXT):
+                unavailable[(stage, model_id)] = "reservation_exceeds_context"
             quota[model_id] = limits.model_dump(mode="json")
-    reference = config.reference(unavailable)
 
     metadata = {
         "mode": "deterministic_mock" if args.mock else "real",
@@ -624,21 +1037,27 @@ async def run_optimizer(args: Namespace) -> dict:
             "index_fingerprint": manifest.fingerprint,
             "minimum_quality": args.min_quality,
         }
+        # Keep the existing ledger identity stable when report/cache formats change.
         namespace = f"optimizer:{fingerprint(identity)}"
+        identity["checkpoint_fingerprint"] = checkpoint_fingerprint(settings)
         metadata["budget_namespace"] = namespace
+        lease_s = max(600, ceil(settings.request_deadline_s) + 60)
         lock = redis.lock(
             f"nubra:optimizer:reports:{fingerprint(str(args.output.resolve()))}",
-            timeout=600,
+            timeout=lease_s,
             blocking=False,
         )
-        await stack.enter_async_context(lock)
+        try:
+            await stack.enter_async_context(lock)
+        except LockError as error:
+            raise InputError(
+                "This optimizer output directory is in use. Resume after that run ends."
+            ) from error
+        except RedisError as error:
+            raise GatewayError("accounting_unavailable") from error
         budgets = RedisBudgetStore(redis, args.budget_usd, namespace=namespace)
         start = await budgets.status()
-        sweep_count = sum(
-            model_id != getattr(reference, stage)
-            for stage in STAGES
-            for model_id in config.candidates[stage]
-        )
+        sweep_count = sum(len(config.candidates[stage]) - 1 for stage in STAGES)
         search_plan = plan_search(
             cases, config.max_case_cost_usd, args.budget_usd, config.cases_per_category, sweep_count
         )
@@ -658,24 +1077,50 @@ async def run_optimizer(args: Namespace) -> dict:
         }
         trial_file = args.output / "optimize.csv"
         case_file = args.output / "per_trial_cases.jsonl"
-        prior_cases: dict[TrialKey, dict[str, dict]] = {}
-        if resumed and case_file.is_file():
-            with case_file.open(encoding="utf-8") as stream:
-                for line in stream:
-                    evidence = json.loads(line)
-                    trial, case = evidence["trial"], evidence["case"]
-                    if "error" not in case:
-                        key = (
-                            trial["phase"],
-                            trial["stage"],
-                            Combination(*(trial[stage] for stage in STAGES)),
-                        )
-                        prior_cases.setdefault(key, {})[case["id"]] = case
+        prior_cases = load_checkpoints(case_file) if resumed and case_file.is_file() else {}
+        limiter = RedisRateLimiter(redis, namespace=settings.rate_limit_namespace)
+        quota_guard = None if args.mock else OptimizerQuota(redis, limiter)
+        daily_remaining: dict[str, int] = {}
+        if quota_guard is not None:
+            groups = {model.quota_group: model.limits for model in registry.models.values()}
+            await quota_guard.refresh(set(groups))
+            for group, limits in groups.items():
+                remaining = await limiter.remaining_daily_requests(group, limits)
+                if quota_guard.blocked(group):
+                    daily_remaining[group] = 0
+                elif remaining is not None:
+                    daily_remaining[group] = remaining
+        references = reference_order(
+            config,
+            registry,
+            unavailable,
+            len(cases),
+            {
+                comb: len(rows)
+                for (phase, _, comb), rows in prior_cases.items()
+                if phase == "reference"
+            },
+            daily_remaining=daily_remaining,
+            deadline_s=settings.request_deadline_s,
+        )
+        print(
+            f"Budget ${args.budget_usd:.2f}. Reserved by preflight ${search_plan.reservation:.2f}. "
+            f"Ledger remaining ${start.remaining:.6f}. {search_plan.message}",
+            file=sys.stderr,
+            flush=True,
+        )
+        print(
+            f"Reference preflight found {len(references)} configured combinations. "
+            f"Fixed judge: {config.pipeline.stages.judge.model}. Ranking prefers reusable completed "
+            f"references and local quota headroom before {config.reference_strategy}.",
+            file=sys.stderr,
+            flush=True,
+        )
         gateway = await stack.enter_async_context(
             ExperimentGateway(
                 registry,
                 budgets,
-                RedisRateLimiter(redis, namespace=settings.rate_limit_namespace),
+                limiter,
                 transport=httpx.MockTransport(
                     lambda request: mock_wire(request, mock_evaluation_completion)
                 )
@@ -684,6 +1129,8 @@ async def run_optimizer(args: Namespace) -> dict:
                 configured_live_models=frozenset() if args.mock else frozenset(registry.models),
                 index_fingerprint=manifest.fingerprint,
                 as_of=settings.as_of_date.isoformat(),
+                quota=quota_guard,
+                cache_path=args.output / "optimizer_calls.jsonl",
             )
         )
         retriever = Retriever(
@@ -692,16 +1139,34 @@ async def run_optimizer(args: Namespace) -> dict:
         graph = compile_workflow(settings, gateway, retriever, AmendmentResolver.load())
         runtime = PlanRuntime(graph, gateway, asyncio.Semaphore(1), retriever)
         summaries = []
+        transient_routes: set[tuple[str, str]] = set()
 
-        async def run_case(combination: Combination, case: Scenario) -> dict:
-            await lock.extend(600, replace_ttl=True)
-            routes = config.pipeline.model_dump()
+        def unavailable_reason(combination: Combination) -> str | None:
             for stage, model_id in {
                 **asdict(combination),
                 "judge": config.pipeline.stages.judge.model,
             }.items():
                 if reason := unavailable.get((stage, model_id)):
-                    raise GatewayError(reason)
+                    return reason
+                group = registry.models[model_id].quota_group
+                if quota_guard and quota_guard.blocked(group):
+                    return "provider_daily_quota"
+                if daily_remaining.get(group) == 0:
+                    return "requests_per_day"
+                if (stage, model_id) in transient_routes:
+                    return "rate_limited"
+            return None
+
+        def progress(message: str) -> None:
+            print(message, file=sys.stderr, flush=True)
+
+        async def run_case(combination: Combination, case: Scenario) -> dict:
+            await lock.extend(lease_s, replace_ttl=True)
+            routes = config.pipeline.model_dump()
+            for stage, model_id in {
+                **asdict(combination),
+                "judge": config.pipeline.stages.judge.model,
+            }.items():
                 routes["stages"][stage].update(model=model_id, fallback=())
             gateway.pipeline = PipelineConfig.model_validate(routes)
             gateway.begin_case()
@@ -714,7 +1179,35 @@ async def run_optimizer(args: Namespace) -> dict:
                 ),
             )
             gateway.finish_case(row)
+            if failure := row.get("rate_limit"):
+                stage = "planner" if failure["stage"] == "repair" else failure["stage"]
+                if failure["hint"] in DAILY_QUOTA_HINTS:
+                    progress(
+                        f"{case.id} {stage} {failure['model']} hit its daily quota "
+                        f"({failure['provider_status'] or 'local admission'}, "
+                        f"{failure['provider_error_class'] or failure['hint']}). "
+                        f"Resume this run after {failure['reset_at_utc'] or 'the provider reset'}."
+                    )
+                elif row.get("error") == "rate_limited":
+                    transient_routes.add((stage, failure["model"]))
+                    progress(
+                        f"{case.id} {stage} {failure['model']} is rate limited "
+                        f"({failure['hint'] or 'rolling window'}). Trying available routes."
+                    )
+            if error := row.get("error"):
+                attempt = next(
+                    (item for item in reversed(row["attempts"]) if item["error_type"] == error),
+                    None,
+                )
+                route = f" {attempt['stage']} {attempt['model_id']}" if attempt else ""
+                progress(f"{case.id}{route}: {error}")
+            else:
+                progress(f"{case.id}: completed, {row['cache_hits']} gateway cache hits")
             return row
+
+        def checkpoint(trial: Trial, row: dict) -> None:
+            trial_id = {"phase": trial.phase, "stage": trial.stage, **asdict(trial.combination)}
+            append_checkpoint(case_file, {"trial": trial_id, "case": row})
 
         def record(trial: Trial) -> None:
             summary = {
@@ -726,6 +1219,7 @@ async def run_optimizer(args: Namespace) -> dict:
                 "status": trial.status,
                 "trial_error": trial.error,
                 "case_count": len(trial.rows),
+                "completed_cases": sum("error" not in row for row in trial.rows),
                 "quality": trial.report.get("quality"),
                 "hallucination": trial.report.get("final_hallucination_rate"),
                 "proxy": json.dumps(trial.metrics),
@@ -752,34 +1246,40 @@ async def run_optimizer(args: Namespace) -> dict:
             }
             summaries.append({**summary, "evaluation": trial.report})
             saved = prior_cases.get((trial.phase, trial.stage, trial.combination), {})
-            new_rows = [row for row in trial.rows if row["id"] not in saved]
-            if saved and not new_rows and trial.status == "completed":
+            if (
+                saved
+                and all(row["id"] in saved for row in trial.rows)
+                and trial.status == "completed"
+            ):
                 return
             with trial_file.open("a", newline="", encoding="utf-8") as stream:
-                writer = csv.DictWriter(stream, fieldnames=list(summary))
+                writer = csv.DictWriter(stream, fieldnames=TRIAL_COLUMNS)
                 if stream.tell() == 0:
                     writer.writeheader()
                 writer.writerow(summary)
-            with case_file.open("a", encoding="utf-8") as stream:
-                for row in new_rows:
-                    stream.write(
-                        json.dumps({"trial": summary, "case": row}, allow_nan=False) + "\n"
-                    )
 
         interrupted = False
         try:
-            result = await search(
-                cases,
-                reference,
-                config.candidates,
-                run_case,
-                budgets.status,
-                record,
-                case_cap=config.max_case_cost_usd,
-                min_quality=args.min_quality,
-                cases_per_category=search_plan.cases_per_category,
-                additional_finalists=search_plan.additional_finalists,
-                prior_cases=prior_cases,
+            result = (
+                await search(
+                    cases,
+                    references[0],
+                    config.candidates,
+                    run_case,
+                    budgets.status,
+                    record,
+                    case_cap=config.max_case_cost_usd,
+                    min_quality=args.min_quality,
+                    cases_per_category=search_plan.cases_per_category,
+                    additional_finalists=search_plan.additional_finalists,
+                    prior_cases=prior_cases,
+                    alternate_references=tuple(references[1:]),
+                    unavailable_reason=unavailable_reason,
+                    checkpoint=checkpoint,
+                    progress=progress,
+                )
+                if references
+                else None
             )
         except asyncio.CancelledError:
             result = None
@@ -791,7 +1291,12 @@ async def run_optimizer(args: Namespace) -> dict:
             end = None
         comparison = None
         if result is not None:
-            comparison = next(summary for summary in summaries if summary["phase"] == result.phase)
+            comparison = next(
+                summary
+                for summary in summaries
+                if summary["phase"] == result.phase
+                and all(summary[stage] == getattr(result.combination, stage) for stage in STAGES)
+            )
         else:
             comparison = min(
                 (
@@ -806,25 +1311,76 @@ async def run_optimizer(args: Namespace) -> dict:
                 ),
                 default=None,
             )
+        status = "interrupted" if interrupted else "selected" if result else "infeasible"
+        if status == "infeasible" and any(
+            row["status"] == "quota_deferred" or row["trial_error"] == "rate_limited"
+            for row in summaries
+        ):
+            status = "quota_deferred"
+        baseline = next(
+            (
+                row
+                for row in summaries
+                if row["phase"] == "reference" and row["status"] == "completed"
+            ),
+            None,
+        )
+        if end is None or any(row["status"] == "accounting_unavailable" for row in summaries):
+            notice = "Redis accounting was unavailable. Restore it and rerun with the same run ID."
+        elif not references:
+            notice = (
+                "No reference can fit the configured quota ceilings. Check available model "
+                "credentials, stage output caps and quota groups for a complete 22-case reference."
+            )
+        elif status == "quota_deferred":
+            notice = "Some routes are temporarily limited. Rerun with the same run ID after reset."
+        elif result is None and any(row["status"] == "insufficient_budget" for row in summaries):
+            notice = "The remaining search budget cannot cover the unfinished evaluations."
+        elif baseline is None:
+            notice = "No complete reference. Inspect trial_error and per_trial_cases.jsonl."
+        elif result is None:
+            notice = "No fully evaluated configuration passed all quality gates."
+        else:
+            notice = None
         report = {
             **metadata,
             "index_fingerprint": manifest.fingerprint,
-            "status": "interrupted" if interrupted else "selected" if result else "infeasible",
+            "status": status,
             "selected": asdict(result.combination) if result is not None else None,
-            "before": summaries[0] if summaries else None,
+            "before": baseline,
             "after": comparison,
             "trials": summaries,
-            "notice": (
-                "No cases completed. Inspect trial_error and the optimizer preflight reservation."
-                if not any(row["case_count"] for row in summaries)
-                else None
-            ),
+            "notice": notice,
             "search_cost_this_execution_usd": None
             if end is None
             else str(end.confirmed + end.uncertain - start.confirmed - start.uncertain),
             "ledger": None if end is None else {**asdict(end), "remaining": end.remaining},
         }
         report = json.loads(json.dumps(report, default=str, allow_nan=False))
+        if not trial_file.exists():
+            atomic_text(trial_file, ",".join(TRIAL_COLUMNS) + "\n")
         atomic_text(args.output / "before_after.json", json.dumps(report, indent=2) + "\n")
-        publish_selection(selected_path, result, mode="deterministic_mock" if args.mock else None)
+        if end is not None:
+            progress(
+                f"Search {status}. Cumulative spend ${end.confirmed + end.uncertain:.6f} "
+                f"of ${end.budget:.2f}; ${end.reserved:.6f} reserved."
+            )
+        else:
+            progress(f"Search {status}. Budget ledger unavailable.")
+        if report["notice"]:
+            progress(report["notice"])
+        if result is not None:
+            routes = ", ".join(
+                f"{stage}={model}" for stage, model in asdict(result.combination).items()
+            )
+            progress(
+                f"Qualifying configuration ({routes}), quality {result.report['quality']:.4f}."
+            )
+        publish_selection(
+            selected_path,
+            result,
+            mode="deterministic_mock" if args.mock else None,
+            config=config,
+            min_quality=args.min_quality,
+        )
         return report

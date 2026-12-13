@@ -1,4 +1,5 @@
 import asyncio
+import json
 from argparse import Namespace
 from decimal import Decimal
 from pathlib import Path
@@ -19,16 +20,20 @@ from planner.gateway import Message, RequestContext
 from planner.gateway.accounting import InMemoryBudgetStore, InMemoryRateLimiter, RequestBudget
 from planner.gateway.contracts import GatewayError
 from planner.gateway.redis_budget import LedgerStatus
+from planner.gateway.redis_rate import RedisRateLimiter
 from planner.optimizer import (
     STAGES,
     Combination,
     ExperimentGateway,
+    OptimizerQuota,
     Trial,
+    load_checkpoints,
     load_search_config,
     plan_search,
     prepare_reports,
     proxy,
     publish_selection,
+    reference_order,
     run_optimizer,
     search,
 )
@@ -54,6 +59,17 @@ def test_archive_existing_optimizer_reports_and_resume_matching_identity(tmp_pat
     assert list((tmp_path / "archive").iterdir()) == [archive]
 
 
+def test_historical_replay_refuses_to_overwrite_a_serving_selection(tmp_path):
+    from planner.saved_optimization import run_saved_optimization
+
+    selected = tmp_path / "selected.yaml"
+    original = "measured_quality: 0.8012987012987013\n"
+    selected.write_text(original, encoding="utf-8")
+    with pytest.raises(ValueError, match="Omit --selected"):
+        run_saved_optimization(Namespace(selected=selected))
+    assert selected.read_text(encoding="utf-8") == original
+
+
 def test_preflight_reduces_screening_then_finalists_or_explains_minimum():
     scenarios = [case()] * 4
     cap = Decimal("0.05")
@@ -67,6 +83,45 @@ def test_preflight_reduces_screening_then_finalists_or_explains_minimum():
     assert "complete reference only" in plan.message
     with pytest.raises(InputError, match=r"\$0\.20.*\$0\.19.*--budget-usd"):
         plan_search(scenarios, cap, Decimal("0.19"), 4, 1)
+
+
+def test_reference_checks_combined_daily_demand_and_tpm_without_provider_names():
+    config = load_search_config(
+        Path("config/optimizer-mock.yaml"),
+        Path("config/models-mock.yaml"),
+        Path("config/pipeline-mock.yaml"),
+    )
+    high, low, judge = config.models.models
+    models = config.models.model_copy(
+        update={
+            "models": [
+                high.model_copy(
+                    update={
+                        "quota_scope": "model",
+                        "limits": high.limits.model_copy(update={"requests_per_day": 44}),
+                    }
+                ),
+                low,
+                judge,
+            ]
+        }
+    )
+    registry = resolve_mock_registry(models)
+    references = reference_order(config, registry, {}, 22, {})
+    assert sum(model == high.id for model in vars(references[0]).values()) == 2
+    assert Combination(*([high.id] * 3)) not in references
+    unavailable = {("planner", high.id): "reservation_exceeds_tpm"}
+    assert all(
+        combination.planner != high.id
+        for combination in reference_order(config, registry, unavailable, 22, {})
+    )
+    high_only = config.model_copy(update={"candidates": dict.fromkeys(STAGES, (high.id,))})
+    only = Combination(*([high.id] * 3))
+    assert reference_order(high_only, registry, {}, 22, {}) == []
+    assert reference_order(high_only, registry, {}, 22, {only: 8}) == [only]
+    remaining = {registry.models[high.id].quota_group: 3}
+    ready = reference_order(config, registry, {}, 22, {}, daily_remaining=remaining)[0]
+    assert high.id not in vars(ready).values()
 
 
 @pytest.mark.asyncio
@@ -125,10 +180,16 @@ async def test_shipped_optimizer_runs_with_custom_registry_and_resumes(tmp_path,
         AsyncMock(return_value=SimpleNamespace(fingerprint="index", collection="index")),
     )
     ledger = LedgerStatus(Decimal(5), Decimal(0), Decimal(0), Decimal(0), 0, 0)
+    namespaces = []
+
+    def budget_store(*_, namespace):
+        namespaces.append(namespace)
+        return SimpleNamespace(status=AsyncMock(return_value=ledger))
+
     monkeypatch.setattr(
         optimizer,
         "RedisBudgetStore",
-        lambda *_, **__: SimpleNamespace(status=AsyncMock(return_value=ledger)),
+        budget_store,
     )
     calls = []
 
@@ -143,12 +204,46 @@ async def test_shipped_optimizer_runs_with_custom_registry_and_resumes(tmp_path,
     result = await run_optimizer(args)
     assert result["status"] == "selected"
     assert result["trials"][0]["case_count"] == 22
+    assert Decimal(result["preflight"]["reservation"]) <= Decimal(5)
     assert all(value in model_ids for row in calls for value in vars(row).values())
     assert args.selected.exists() and (args.output / "optimize.csv").exists()
     assert len(list((args.output / "archive").glob("previous-*/optimize.csv"))) == 1
     count = len(calls)
     assert (await run_optimizer(args))["status"] == "selected"
     assert len(calls) == count
+    assert len(set(namespaces)) == 1
+    assert (
+        len(
+            {
+                entry["case"]["id"]
+                for entry in (
+                    json.loads(line)
+                    for line in (args.output / "per_trial_cases.jsonl")
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                )
+                if entry["trial"]["phase"] == "reference"
+            }
+        )
+        == 22
+    )
+
+    monkeypatch.setenv("SPARSE_CONTEXT_CHUNKS", "14")
+    assert (await run_optimizer(args))["status"] == "selected"
+    assert len(calls) > count and len(set(namespaces)) == 1
+    assert len(list((args.output / "archive").glob("previous-*/optimize.csv"))) == 2
+
+    for model in models["models"]:
+        model["limits"]["requests_per_day"] = 1
+    registry_path.write_text(yaml.safe_dump(models), encoding="utf-8")
+    count = len(calls)
+    selection_contents = args.selected.read_bytes()
+    unavailable = await run_optimizer(args)
+    assert unavailable["status"] == "infeasible"
+    assert unavailable["before"] is None and unavailable["trials"] == []
+    assert "No reference can fit" in unavailable["notice"]
+    assert len(calls) == count and args.selected.read_bytes() == selection_contents
+    assert len((args.output / "optimize.csv").read_text(encoding="utf-8").splitlines()) == 1
 
 
 def evaluated(scenario, combination, *, gate_quality):
@@ -213,6 +308,131 @@ async def test_search_retains_reference_and_selects_one_corrected_finalist(tmp_p
     assert yaml.safe_load(selection.read_text(encoding="utf-8")) == {
         "stages": {"analyzer": "cheap", "planner": "cheap", "verifier": "reference"}
     }
+
+
+@pytest.mark.asyncio
+async def test_daily_quota_switches_reference_and_only_successful_cases_resume():
+    first = case()
+    second = first.model_copy(update={"id": "S02"})
+    alternate = Combination("cheap", "cheap", "cheap")
+    calls = []
+    trials = []
+    saved = {}
+
+    async def run(combination, scenario):
+        calls.append((combination, scenario.id))
+        row = evaluated(scenario, combination, gate_quality=0.91)
+        if combination == REFERENCE and scenario.id == second.id:
+            row.update(error="rate_limited", rate_limit={"hint": "provider_daily_quota"})
+        return row
+
+    async def budget():
+        return LedgerStatus(Decimal("5"), Decimal("1.10"), Decimal(0), Decimal(0), 0, 0)
+
+    def checkpoint(trial, row):
+        if "error" not in row:
+            saved.setdefault((trial.phase, trial.stage, trial.combination), {})[row["id"]] = row
+
+    result = await search(
+        [first, second],
+        REFERENCE,
+        CANDIDATES,
+        run,
+        budget,
+        trials.append,
+        case_cap=Decimal("0.05"),
+        min_quality=0.80,
+        additional_finalists=0,
+        alternate_references=(alternate,),
+        checkpoint=checkpoint,
+    )
+    assert result.combination == alternate
+    assert trials[0].status == "quota_deferred"
+    assert trials[0].report == {}
+    assert calls == [
+        (REFERENCE, first.id),
+        (REFERENCE, second.id),
+        (alternate, first.id),
+        (alternate, second.id),
+    ]
+    assert set(saved[("reference", None, REFERENCE)]) == {first.id}
+
+    async def after_reset(combination, scenario):
+        assert scenario.id == second.id
+        return evaluated(scenario, combination, gate_quality=0.91)
+
+    resumed = await search(
+        [first, second],
+        REFERENCE,
+        CANDIDATES,
+        after_reset,
+        budget,
+        trials.append,
+        case_cap=Decimal("0.05"),
+        min_quality=0.80,
+        additional_finalists=0,
+        prior_cases=saved,
+    )
+    assert resumed.status == "completed"
+    assert [row["id"] for row in resumed.rows] == [first.id, second.id]
+
+
+@pytest.mark.asyncio
+async def test_nonqualifying_reference_does_not_rule_out_equal_cost_quality_improvement():
+    async def run(combination, scenario):
+        quality = 0.75 if combination == REFERENCE else 0.85
+        row = evaluated(scenario, combination, gate_quality=quality)
+        row["projected_runtime_cost_usd"] = "0"
+        return row
+
+    async def budget():
+        return LedgerStatus(Decimal(5), Decimal(0), Decimal(0), Decimal(0), 0, 0)
+
+    final = await search(
+        [case()],
+        REFERENCE,
+        CANDIDATES,
+        run,
+        budget,
+        lambda _: None,
+        case_cap=Decimal("0.05"),
+        min_quality=0.80,
+    )
+    assert final.phase == "combined" and final.report["passed"]
+
+
+def test_selection_preserves_serving_fallbacks_and_measured_result(tmp_path):
+    config = load_search_config(
+        Path("config/optimizer-mock.yaml"),
+        Path("config/models-mock.yaml"),
+        Path("config/pipeline-mock.yaml"),
+    )
+    path = tmp_path / "selected.yaml"
+    current = {
+        "quality_bar_met": True,
+        "measured_quality": 0.8012987012987013,
+        "stages": {"planner": "mock-reference"},
+        "fallbacks": {"planner": ["mock-economy", "mock-independent-judge"]},
+    }
+    original = yaml.safe_dump(current)
+    path.write_text(original, encoding="utf-8")
+    result = Trial(
+        "reference",
+        Combination("mock-reference", "mock-economy", "mock-reference"),
+        [],
+        {"passed": False},
+        "quota_deferred",
+    )
+    publish_selection(path, result, config=config)
+    assert path.read_text(encoding="utf-8") == original
+    result.status = "completed"
+    result.report = {"passed": True, "quality": 0.92}
+    publish_selection(path, result, config=config, mode="deterministic_mock")
+    assert path.read_text(encoding="utf-8") == original
+    publish_selection(path, result, config=config)
+    selected = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert selected["fallbacks"]["planner"] == ["mock-independent-judge"]
+    assert selected["measured_quality"] == 0.92
 
 
 @pytest.mark.asyncio
@@ -451,7 +671,7 @@ def test_verifier_proxy_preserves_undefined_f1_and_penalizes_missing_gaps():
 
 
 @pytest.mark.asyncio
-async def test_stage_cache_keeps_projected_usage_and_excludes_failed_executions():
+async def test_validated_stage_cache_survives_restart_and_keeps_projected_usage(tmp_path):
     class Reply(BaseModel):
         value: str
 
@@ -481,17 +701,18 @@ async def test_stage_cache_keeps_projected_usage_and_excludes_failed_executions(
 
     usd = Decimal(1)
     budgets = InMemoryBudgetStore(usd)
-    async with ExperimentGateway(
-        resolve_mock_registry(config.models),
-        budgets,
-        InMemoryRateLimiter(),
-        pipeline=config.pipeline,
-        transport=httpx.MockTransport(respond),
-        index_fingerprint="test-index",
-        as_of="2026-12-09",
-    ) as gateway:
-        rows = []
-        for success in (False, True, True):
+    rows = []
+    for success in (False, True, True):
+        async with ExperimentGateway(
+            resolve_mock_registry(config.models),
+            budgets,
+            InMemoryRateLimiter(),
+            pipeline=config.pipeline,
+            transport=httpx.MockTransport(respond),
+            index_fingerprint="test-index",
+            as_of="2026-12-09",
+            cache_path=tmp_path / "calls.jsonl",
+        ) as gateway:
             gateway.begin_case()
             context = RequestContext(RequestBudget(usd))
             request = gateway.request_for(
@@ -507,8 +728,104 @@ async def test_stage_cache_keeps_projected_usage_and_excludes_failed_executions(
             gateway.finish_case(row)
             rows.append(row)
 
-    assert len(dispatched) == 2
+    assert len(dispatched) == 1
     assert rows[2]["attempts"] == []
     assert rows[2]["cache_hits"] == 1
     assert Decimal(rows[2]["projected_runtime_cost_usd"]) == Decimal("0.000050")
-    assert (await budgets.snapshot()).confirmed == Decimal("0.000100")
+    assert (await budgets.snapshot()).confirmed == Decimal("0.000050")
+    assert "A test prompt" not in (tmp_path / "calls.jsonl").read_text(encoding="utf-8")
+
+
+def test_resume_ignores_failed_case_rows_and_truncates_only_a_torn_tail(tmp_path):
+    path = tmp_path / "per_trial_cases.jsonl"
+    trial = {"phase": "reference", "stage": None, **vars(REFERENCE)}
+    partial = {"trial": trial, "case": {"id": "S02", "error": "rate_limited"}}
+    completed = {"trial": trial, "case": {"id": "S01", "quality": 0.85}}
+    valid = ("\n".join(map(json.dumps, (partial, completed))) + "\n").encode()
+    path.write_bytes(valid + b'{"trial":')
+    assert load_checkpoints(path) == {("reference", None, REFERENCE): {"S01": completed["case"]}}
+    assert path.read_bytes() == valid
+
+
+@pytest.mark.asyncio
+async def test_provider_daily_429_pauses_quota_group_across_gateway_restarts(monkeypatch):
+    import planner.optimizer as optimizer
+
+    class Reply(BaseModel):
+        value: str
+
+    now = 1_800_000_000
+    expiry = {}
+    monkeypatch.setattr(optimizer, "time", lambda: now)
+
+    async def store(script, key_count, key, px):
+        expiry[key] = max(expiry.get(key, 0), now + px / 1000)
+        return int((expiry[key] - now) * 1000)
+
+    async def ttl(key):
+        return int((expiry[key] - now) * 1000) if expiry.get(key, 0) > now else -2
+
+    redis = SimpleNamespace(eval=AsyncMock(side_effect=store), pttl=AsyncMock(side_effect=ttl))
+    limiter = RedisRateLimiter(redis)
+    config = load_search_config(
+        Path("config/optimizer-mock.yaml"),
+        Path("config/models-mock.yaml"),
+        Path("config/pipeline-mock.yaml"),
+    )
+    original, alternative, judge = config.models.models
+    models = config.models.model_copy(
+        update={
+            "models": [original.model_copy(update={"quota_scope": "model"}), alternative, judge]
+        }
+    )
+    registry = resolve_mock_registry(models)
+    calls = []
+
+    def respond(request):
+        model = json.loads(request.content)["model"]
+        calls.append(model)
+        if model == original.id and len(calls) == 1:
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "30"},
+                json={"error": {"status": "RESOURCE_EXHAUSTED", "message": "daily quota used"}},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "model": model,
+                "choices": [{"message": {"content": '{"value":"valid"}'}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 30, "completion_tokens": 20},
+            },
+        )
+
+    async def call(model, quota):
+        async with ExperimentGateway(
+            registry,
+            InMemoryBudgetStore(Decimal(1)),
+            InMemoryRateLimiter(),
+            pipeline=config.pipeline,
+            transport=httpx.MockTransport(respond),
+            index_fingerprint="index",
+            as_of="2026-12-09",
+            quota=quota,
+        ) as gateway:
+            request = gateway.request_for(
+                "analyzer",
+                (Message(role="user", content="Synthetic"),),
+                RequestContext(RequestBudget(Decimal(1))),
+                deadline=monotonic() + 5,
+            ).model_copy(update={"model_id": model})
+            return await gateway.generate_json(request, Reply)
+
+    with pytest.raises(GatewayError) as first:
+        await call(original.id, OptimizerQuota(redis, limiter))
+    assert first.value.provider_hint == "provider_daily_quota"
+    with pytest.raises(GatewayError) as paused:
+        await call(original.id, OptimizerQuota(redis, limiter))
+    assert paused.value.provider_hint == "provider_daily_quota"
+    assert redis.eval.await_count == 1 and calls == [original.id]
+    assert (await call(alternative.id, OptimizerQuota(redis, limiter))).value == "valid"
+    now += 31
+    assert (await call(original.id, OptimizerQuota(redis, limiter))).value == "valid"
+    assert calls == [original.id, alternative.id, original.id]

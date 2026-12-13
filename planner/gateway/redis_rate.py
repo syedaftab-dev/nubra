@@ -31,6 +31,12 @@ local function day_window(start_arg, end_arg)
     if now < start or now >= finish then return nil, nil end
     return string.format('%.0f', start - 1), math.ceil((finish - now) / 1000) + 1000
 end
+if op == 'daily_remaining' then
+    local day_boundary = day_window(ARGV[4], ARGV[5])
+    if not day_boundary then return {'day_changed'} end
+    local used = redis.call('ZCOUNT', daily, '(' .. day_boundary, '+inf')
+    return {'remaining', math.max(0, tonumber(ARGV[3]) - used)}
+end
 local expired = redis.call('ZRANGEBYSCORE', window, '-inf', boundary)
 for _, key in ipairs(expired) do
     redis.call('HDEL', tokens, key)
@@ -147,13 +153,31 @@ class RedisRateLimiter:
                 if tag in ("ok", "day_changed") and len(result) == 1:
                     return tag, None
                 if (
-                    tag in ("wait", "admitted", "daily_limit")
+                    tag in ("wait", "admitted", "daily_limit", "remaining")
                     and len(result) == 2
                     and type(result[1]) is int
                 ):
                     return tag, result[1]
         except (RedisError, TimeoutError, OSError, UnicodeError):
             pass
+        raise GatewayError("accounting_unavailable")
+
+    async def remaining_daily_requests(self, group: str, limits: ModelLimits) -> int | None:
+        """Read the local admission count. Other activity can reduce provider quota."""
+        if limits.requests_per_day is None:
+            return None
+        for _ in range(2):
+            tag, value = await self._run(
+                group,
+                "daily_remaining",
+                "",
+                limits.requests_per_day,
+                *daily_bounds(limits.daily_quota_timezone),
+            )
+            if tag == "remaining" and value is not None and value >= 0:
+                return value
+            if tag != "day_changed":
+                break
         raise GatewayError("accounting_unavailable")
 
     async def acquire(self, group: str, limits: ModelLimits, tokens: int) -> RateAdmission:

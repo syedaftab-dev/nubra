@@ -40,6 +40,7 @@ htmlcov/
 /.fastembed_cache/
 /fastembed_cache/
 /optimization_cache/
+optimizer_calls.jsonl
 /.cache/
 *.onnx
 *.safetensors

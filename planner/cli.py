@@ -259,9 +259,13 @@ def main() -> int:
         return 1
     print(json.dumps(result, ensure_ascii=True, indent=2))
     if args.command == "optimize":
-        return {"selected": 0, "fallback_selected": 2, "infeasible": 2, "interrupted": 130}.get(
-            result["status"], 1
-        )
+        return {
+            "selected": 0,
+            "fallback_selected": 2,
+            "infeasible": 2,
+            "quota_deferred": 2,
+            "interrupted": 130,
+        }.get(result["status"], 1)
     return 0
 
 

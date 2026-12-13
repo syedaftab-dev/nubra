@@ -39,11 +39,13 @@ MODEL_PIPELINE_PATH=config/pipeline.local.yaml
 MODEL_SELECTED_PATH=config/selected.local.yaml
 LIVE_PROCESSING_APPROVED=true
 LIVE_BILLING_APPROVED=false
-LIVE_EVALUATION_APPROVED=false
+LIVE_EVALUATION_APPROVED=true
 GROQ_API_KEY=your-own-key
 ```
 
-Leave `config/selected.local.yaml` absent to use the four stage assignments above. Replace the credential line with the variable referenced by your registry. Keep `LIVE_BILLING_APPROVED=false` for zero-priced routes. If any configured model has a nonzero tariff, the application requires `LIVE_BILLING_APPROVED=true`; set it only if you explicitly accept possible provider charges. `LIVE_EVALUATION_APPROVED=true` is additionally required before evaluation sends a rubric to an external judge. `MAX_COST_PER_REQUEST_USD` and `TOTAL_BUDGET_USD` cap configured spend; they do not guarantee the provider's invoice. Never commit `.env` or actual keys.
+Leave `config/selected.local.yaml` absent to use the four stage assignments above. Replace the credential line with the variable referenced by your registry. Compose and `.env.example` default the processing and evaluation approvals to `true`. Set `LIVE_PROCESSING_APPROVED=false` if the providers may not process the corpus. Set `LIVE_EVALUATION_APPROVED=false` if the fixed external judge may not receive the evaluation rubric. Keep `LIVE_BILLING_APPROVED=false` for zero-priced routes, and enable it for nonzero tariffs only if you explicitly accept possible charges. `MAX_COST_PER_REQUEST_USD` and `TOTAL_BUDGET_USD` cap configured spend. Never commit `.env` or actual keys.
+
+Optimization uses the base pipeline to choose its fixed judge and stage output caps. It considers configured candidate IDs and the quota groups resolved by the gateway. Configure shared limits when routes draw from the same provider account. Declared limits are ceilings and the provider can have less quota available. [Run and resume optimization](../README.md#run-optimize)
 
 Check the model registry without making provider calls, then recreate the API so it loads the updated environment and YAML:
 
