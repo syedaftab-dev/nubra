@@ -61,11 +61,13 @@ A clean checkout with fresh volumes reached readiness in **63.27 seconds** using
 
 **3. Try it.** Open [Swagger UI](http://localhost:8000/docs), choose **POST /v1/plan**, then select **Try it out** and submit the sample request. Swagger provides the testing interface.
 
+This can take 1-2 minutes so please wait.
 ```json
 {
   "scenario": "A stockbroker wants to let its retail clients run their own Python strategies through its trading API. What must it do?"
 }
 ```
+
 
 ## Live example
 
@@ -133,6 +135,18 @@ uv run --locked ruff check
 
 Use `--saved-rag` to restrict optimization to local saved judgments.
 
+# Reports index
+
+| Question | File |
+|---|---|
+| How good are the answers? | [final_results.md](./reports/final_results.md), [evaluation_cases.csv](./reports/evaluation_cases.csv) |
+| What did the model search try? | [optimize.csv](./reports/optimize.csv) |
+| Does `docker compose up` work? | [fast_start.md](./reports/fast_start.md), [live_fallback.md](./reports/live_fallback.md) |
+| What happens under load? | [writeup_inputs.md](./reports/writeup_inputs.md#live-load-audit) |
+
+
+Older working notes and experiments are in [archive/](./reports/archive/).
+
 ## Documentation
 
 | Topic | Link |
@@ -142,4 +156,3 @@ Use `--saved-rag` to restrict optimization to local saved judgments.
 | Model setup | [docs/model-configuration.md](docs/model-configuration.md) |
 | Troubleshooting | [docs/troubleshooting.md](docs/troubleshooting.md) |
 | Architecture | [docs/architecture.md](docs/architecture.md) |
-| Two-page write-up | [reports/final_writeup.pdf](reports/final_writeup.pdf) |

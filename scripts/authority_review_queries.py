@@ -16,7 +16,7 @@ FROZEN = "4f07fdc789e0c4d16474291a47f218d51be1dd832fa839dc98ac5794909dca74"
 ARTIFACT = Path("data/processed/index-v1.jsonl.gz")
 OUTPUT = Path("data/processed/authority_stage2a")
 GOLD = Path("eval/scenarios.jsonl")
-TRACE = Path("reports/authority_trace.csv")
+TRACE = Path("reports/archive/authority_trace.csv")
 
 
 def optimization_rows() -> dict:
