@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from re import fullmatch
@@ -22,6 +23,7 @@ from redis.exceptions import RedisError
 
 from planner.amendments import AmendmentResolver
 from planner.config import ModelRegistry, RegistryModel, Settings, load_model_registry
+from planner.documents import InputError
 from planner.embeddings import LocalEmbeddings
 from planner.evaluation import (
     AnswerItem,
@@ -33,11 +35,12 @@ from planner.evaluation import (
     mock_evaluation_completion,
 )
 from planner.gateway import ModelGateway
+from planner.gateway.accounting import MICRO_USD, reserve_cost
 from planner.gateway.contracts import AttemptUsage, GatewayError, LLMRequest, LLMResponse
 from planner.gateway.redis_budget import LedgerStatus, RedisBudgetStore
 from planner.gateway.redis_rate import RedisRateLimiter
 from planner.gateway.routing import PipelineConfig, SelectedConfig, load_pipeline
-from planner.gateway.service import validate_json
+from planner.gateway.service import DEFAULT_CONTEXT, validate_json
 from planner.infrastructure import create_qdrant_client, create_redis_client
 from planner.knowledge import KNOWLEDGE_COLLECTION, fingerprint, published_manifest
 from planner.mock_models import mock_wire
@@ -77,11 +80,10 @@ class SearchConfig(RegistryModel):
             raise ValueError("All three stage candidate lists are required")
         judge = self.pipeline.stages.judge.model
         models = {model.id: model for model in self.models.models}
-        single_model = sum(model.enabled for model in models.values()) == 1
         for stage, ids in self.candidates.items():
-            if not ids or len(ids) != len(set(ids)) or (judge in ids and not single_model):
-                raise ValueError("Candidate lists must be unique and exclude the fixed judge")
-            if any(model not in models for model in ids) or (
+            if not ids or len(ids) != len(set(ids)):
+                raise ValueError("Candidate lists must be nonempty and unique")
+            if any(model not in models or not models[model].enabled for model in ids) or (
                 self.reference_strategy == "configured"
                 and self.pipeline.route(stage).model not in ids
             ):
@@ -114,12 +116,45 @@ class SearchConfig(RegistryModel):
 
 
 def load_search_config(config_path: Path, registry_path: Path, pipeline_path: Path) -> SearchConfig:
-    options = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    options = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     registry = load_model_registry(registry_path)
+    models = {model.id: model for model in registry.models if model.enabled}
+    judge = PipelineConfig.model_validate(
+        yaml.safe_load(pipeline_path.read_text(encoding="utf-8"))
+    ).stages.judge.model
+    if judge not in models:
+        raise InputError("Set pipeline.yaml stages.judge.model to an enabled registry model ID.")
     pipeline = load_pipeline(pipeline_path, registry)
-    judge = pipeline.stages.judge.model
-    models = [model.id for model in registry.models if model.enabled and model.id != judge]
-    candidates = options.get("candidates", dict.fromkeys(STAGES, models or [judge]))
+    candidates = options.get("candidates", dict.fromkeys(STAGES, tuple(models)))
+    if "max_case_cost_usd" not in options:
+        # A controlled retrieval case can verify twice and repair once. Each non-repair
+        # call can get one transient retry and one JSON correction.
+        call_bounds = {"analyzer": 3, "planner": 4, "verifier": 6, "judge": 3}
+        case_cost = Decimal(0)
+        for stage, calls in call_bounds.items():
+            route = pipeline.route(stage)
+            ids = candidates.get(stage, ()) if stage != "judge" else (judge,)
+            bounds = []
+            for model_id in ids:
+                model = models.get(model_id)
+                if model is None:
+                    raise InputError("Optimizer candidates must name enabled registry model IDs.")
+                total = min(
+                    model.context_window or DEFAULT_CONTEXT,
+                    model.limits.tokens_per_minute,
+                )
+                output = min(route.max_output_tokens, model.output_limit or route.max_output_tokens)
+                if output >= total:
+                    continue  # Admission cannot dispatch this stage with this model.
+                price = model.price_per_million_tokens
+                bounds.append(
+                    max(
+                        reserve_cost(price, total - output, output),
+                        reserve_cost(price, total - 1, 1),
+                    )
+                )
+            case_cost += calls * max(bounds, default=Decimal(0))
+        options["max_case_cost_usd"] = max(MICRO_USD, case_cost)
     return SearchConfig.model_validate(
         {**options, "models": registry, "pipeline": pipeline, "candidates": candidates}
     )
@@ -281,6 +316,72 @@ class Trial:
 
 
 RunCase = Callable[[Combination, Scenario], Awaitable[dict]]
+TrialKey = tuple[str, str | None, Combination]
+
+
+@dataclass(frozen=True)
+class SearchPlan:
+    cases_per_category: int
+    additional_finalists: int
+    reservation: Decimal
+    message: str
+
+
+def plan_search(
+    cases: list[Scenario],
+    case_cap: Decimal,
+    budget: Decimal,
+    cases_per_category: int,
+    sweep_count: int,
+) -> SearchPlan:
+    full = len(cases) * case_cap
+    if budget < full:
+        raise InputError(
+            f"Optimizer minimum reservation is ${full:.2f} for {len(cases)} cases; "
+            f"available budget is ${budget:.2f}. Increase --budget-usd or lower "
+            "max_case_cost_usd in the optimizer config using your registry prices."
+        )
+    counts = Counter(case.category for case in cases)
+    screening_limit = min(cases_per_category, max(counts.values()))
+    if sweep_count:
+        for finalists in (2, 1):
+            for per_category in range(screening_limit, 0, -1):
+                screen = sum(min(n, per_category) for n in counts.values())
+                required = full * (1 + finalists) + screen * sweep_count * case_cap
+                if required <= budget:
+                    return SearchPlan(
+                        per_category,
+                        finalists,
+                        required,
+                        f"Reserve ${required:.2f} of ${budget:.2f}; screen up to "
+                        f"{per_category} per category with {finalists} additional finalists.",
+                    )
+    message = (
+        "Budget permits a complete reference only after reducing screening and finalists."
+        if sweep_count
+        else "All stages use a single candidate; evaluate the complete reference."
+    )
+    return SearchPlan(0, 0, full, message)
+
+
+def prepare_reports(directory: Path, identity: dict) -> bool:
+    run_file = directory / "optimizer_run.json"
+    if run_file.exists():
+        try:
+            if json.loads(run_file.read_text(encoding="utf-8")) == identity:
+                return True
+        except (ValueError, UnicodeError):
+            pass
+    names = ("optimize.csv", "per_trial_cases.jsonl", "before_after.json", "optimizer_run.json")
+    existing = [directory / name for name in names if (directory / name).exists()]
+    if existing:
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        archive = directory / "archive" / f"previous-{stamp}"
+        archive.mkdir(parents=True, exist_ok=False)
+        for path in existing:
+            path.rename(archive / path.name)
+    atomic_text(run_file, json.dumps(identity, indent=2) + "\n")
+    return False
 
 
 async def search(
@@ -294,6 +395,8 @@ async def search(
     case_cap: Decimal,
     min_quality: float,
     cases_per_category: int = 1,
+    additional_finalists: int = 2,
+    prior_cases: dict[TrialKey, dict[str, dict]] | None = None,
 ) -> Trial | None:
     finalist_cap = len(cases) * case_cap
     counts: Counter[str] = Counter()
@@ -314,9 +417,14 @@ async def search(
         control: list[dict] | None = None,
     ) -> Trial:
         trial = Trial(phase, combination, [], {}, "insufficient_budget", stage)
-        for index, case in enumerate(selected):
+        saved = (prior_cases or {}).get((phase, stage, combination), {})
+        pending = sum(case.id not in saved for case in selected)
+        for case in selected:
+            if case.id in saved:
+                trial.rows.append(saved[case.id])
+                continue
             try:
-                if (await budget_status()).remaining < reserve + (len(selected) - index) * case_cap:
+                if (await budget_status()).remaining < reserve + pending * case_cap:
                     break
                 row = await run_case(combination, case)
             except asyncio.CancelledError:
@@ -333,6 +441,7 @@ async def search(
                 )
                 break
             trial.rows.append(row)
+            pending -= 1
             if row.get("error") == "accounting_unavailable":
                 trial.status = "accounting_unavailable"
                 break
@@ -356,12 +465,16 @@ async def search(
         record(trial)
         return trial
 
-    has_changes = any(set(candidates[stage]) - {getattr(reference, stage)} for stage in STAGES)
+    has_changes = additional_finalists > 0 and any(
+        set(candidates[stage]) - {getattr(reference, stage)} for stage in STAGES
+    )
     baseline = await evaluate(
         "reference", reference, cases, reserve=finalist_cap if has_changes else Decimal(0)
     )
     if baseline.status != "completed":
         return None
+    if not has_changes:
+        return baseline if baseline.report.get("passed") else None
     control = [row for row in baseline.rows if row["id"] in subset_ids]
     substitutions: dict[Stage, str] = {}
     for stage in STAGES:
@@ -391,7 +504,11 @@ async def search(
         finalists.append(combined)
         if combined.status == "accounting_unavailable":
             return None
-        if combined.status in {"completed", "case_failures"} and not combined.report.get("passed"):
+        if (
+            additional_finalists > 1
+            and combined.status in {"completed", "case_failures"}
+            and not combined.report.get("passed")
+        ):
             # Revert the verifier first, then the analyzer, to restore the reference
             # safety checks before retaining any remaining savings.
             reverted = next(
@@ -455,6 +572,8 @@ async def run_optimizer(args: Namespace) -> dict:
         else approved_live_registry(settings, config.models)
     )
     if not args.mock:
+        if config.pipeline.stages.judge.model not in registry.models:
+            raise InputError("Set the credential for pipeline.yaml stages.judge.model in .env.")
         require_judge_permission(settings, registry, config.pipeline)
     quota = {}
     unavailable = {}
@@ -474,11 +593,9 @@ async def run_optimizer(args: Namespace) -> dict:
             quota[model_id] = limits.model_dump(mode="json")
     reference = config.reference(unavailable)
 
-    namespace = f"optimizer:{args.run_id}"
     metadata = {
         "mode": "deterministic_mock" if args.mock else "real",
         "run_id": args.run_id,
-        "budget_namespace": namespace,
         "fallback_disabled": True,
         "minimum_quality": args.min_quality,
         "case_cap_usd": str(config.max_case_cost_usd),
@@ -497,10 +614,63 @@ async def run_optimizer(args: Namespace) -> dict:
         manifest = await published_manifest(qdrant, KNOWLEDGE_COLLECTION)
         if manifest is None:
             raise ValueError("The published knowledge index is unavailable")
-        lock = redis.lock(f"nubra:optimizer:run:{args.run_id}", timeout=600, blocking=False)
+        identity = {
+            "version": 2,
+            "run_id": args.run_id,
+            "mode": metadata["mode"],
+            "budget_usd": str(args.budget_usd),
+            "config_fingerprint": fingerprint(config.model_dump(mode="json")),
+            "case_fingerprint": fingerprint([case.model_dump(mode="json") for case in cases]),
+            "index_fingerprint": manifest.fingerprint,
+            "minimum_quality": args.min_quality,
+        }
+        namespace = f"optimizer:{fingerprint(identity)}"
+        metadata["budget_namespace"] = namespace
+        lock = redis.lock(
+            f"nubra:optimizer:reports:{fingerprint(str(args.output.resolve()))}",
+            timeout=600,
+            blocking=False,
+        )
         await stack.enter_async_context(lock)
         budgets = RedisBudgetStore(redis, args.budget_usd, namespace=namespace)
         start = await budgets.status()
+        sweep_count = sum(
+            model_id != getattr(reference, stage)
+            for stage in STAGES
+            for model_id in config.candidates[stage]
+        )
+        search_plan = plan_search(
+            cases, config.max_case_cost_usd, args.budget_usd, config.cases_per_category, sweep_count
+        )
+        resumed = prepare_reports(args.output, identity)
+        if not resumed:
+            search_plan = plan_search(
+                cases,
+                config.max_case_cost_usd,
+                start.remaining,
+                config.cases_per_category,
+                sweep_count,
+            )
+        metadata["preflight"] = {
+            **asdict(search_plan),
+            "requested_cases_per_category": config.cases_per_category,
+            "requested_additional_finalists": 2 if sweep_count else 0,
+        }
+        trial_file = args.output / "optimize.csv"
+        case_file = args.output / "per_trial_cases.jsonl"
+        prior_cases: dict[TrialKey, dict[str, dict]] = {}
+        if resumed and case_file.is_file():
+            with case_file.open(encoding="utf-8") as stream:
+                for line in stream:
+                    evidence = json.loads(line)
+                    trial, case = evidence["trial"], evidence["case"]
+                    if "error" not in case:
+                        key = (
+                            trial["phase"],
+                            trial["stage"],
+                            Combination(*(trial[stage] for stage in STAGES)),
+                        )
+                        prior_cases.setdefault(key, {})[case["id"]] = case
         gateway = await stack.enter_async_context(
             ExperimentGateway(
                 registry,
@@ -521,21 +691,6 @@ async def run_optimizer(args: Namespace) -> dict:
         )
         graph = compile_workflow(settings, gateway, retriever, AmendmentResolver.load())
         runtime = PlanRuntime(graph, gateway, asyncio.Semaphore(1), retriever)
-        args.output.mkdir(parents=True, exist_ok=True)
-        trial_file = args.output / "optimize.csv"
-        run_file = args.output / "optimizer_run.json"
-        identity = {
-            "run_id": args.run_id,
-            "config_fingerprint": fingerprint(config.model_dump(mode="json")),
-            "case_fingerprint": fingerprint([case.model_dump(mode="json") for case in cases]),
-            "index_fingerprint": manifest.fingerprint,
-            "minimum_quality": args.min_quality,
-        }
-        if run_file.exists() and json.loads(run_file.read_text(encoding="utf-8")) != identity:
-            raise ValueError("Choose a separate report directory for a different optimization run")
-        if trial_file.exists() and not run_file.exists():
-            raise ValueError("Choose a report directory without an existing optimizer report")
-        atomic_text(run_file, json.dumps(identity, indent=2) + "\n")
         summaries = []
 
         async def run_case(combination: Combination, case: Scenario) -> dict:
@@ -595,17 +750,21 @@ async def run_optimizer(args: Namespace) -> dict:
                 ),
                 "passed": trial.report.get("passed", False),
             }
+            summaries.append({**summary, "evaluation": trial.report})
+            saved = prior_cases.get((trial.phase, trial.stage, trial.combination), {})
+            new_rows = [row for row in trial.rows if row["id"] not in saved]
+            if saved and not new_rows and trial.status == "completed":
+                return
             with trial_file.open("a", newline="", encoding="utf-8") as stream:
                 writer = csv.DictWriter(stream, fieldnames=list(summary))
                 if stream.tell() == 0:
                     writer.writeheader()
                 writer.writerow(summary)
-            with (args.output / "per_trial_cases.jsonl").open("a", encoding="utf-8") as stream:
-                for row in trial.rows:
+            with case_file.open("a", encoding="utf-8") as stream:
+                for row in new_rows:
                     stream.write(
                         json.dumps({"trial": summary, "case": row}, allow_nan=False) + "\n"
                     )
-            summaries.append({**summary, "evaluation": trial.report})
 
         interrupted = False
         try:
@@ -618,7 +777,9 @@ async def run_optimizer(args: Namespace) -> dict:
                 record,
                 case_cap=config.max_case_cost_usd,
                 min_quality=args.min_quality,
-                cases_per_category=config.cases_per_category,
+                cases_per_category=search_plan.cases_per_category,
+                additional_finalists=search_plan.additional_finalists,
+                prior_cases=prior_cases,
             )
         except asyncio.CancelledError:
             result = None
@@ -653,6 +814,11 @@ async def run_optimizer(args: Namespace) -> dict:
             "before": summaries[0] if summaries else None,
             "after": comparison,
             "trials": summaries,
+            "notice": (
+                "No cases completed. Inspect trial_error and the optimizer preflight reservation."
+                if not any(row["case_count"] for row in summaries)
+                else None
+            ),
             "search_cost_this_execution_usd": None
             if end is None
             else str(end.confirmed + end.uncertain - start.confirmed - start.uncertain),

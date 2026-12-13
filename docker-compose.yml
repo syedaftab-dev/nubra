@@ -1,3 +1,35 @@
+x-offline-tools: &offline-tools
+  profiles: [tools]
+  build:
+    context: .
+    target: api
+  # The optimizer replaces output files atomically in the bind-mounted directories.
+  user: "${NUBRA_TOOL_USER:-0:0}"
+  env_file:
+    - path: ${NUBRA_ENV_FILE:-.env}
+      required: false
+  environment:
+    PLAN_MODE: ${PLAN_MODE:-live}
+    LIVE_PROCESSING_APPROVED: ${LIVE_PROCESSING_APPROVED:-false}
+    LIVE_BILLING_APPROVED: ${LIVE_BILLING_APPROVED:-false}
+    LIVE_EVALUATION_APPROVED: ${LIVE_EVALUATION_APPROVED:-false}
+    REQUEST_DEADLINE_S: ${REQUEST_DEADLINE_S:-600}
+    MAX_RATE_QUEUE_WAIT_S: ${MAX_RATE_QUEUE_WAIT_S:-500}
+    TOTAL_BUDGET_USD: ${TOTAL_BUDGET_USD:-5}
+    REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+    QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+    MODEL_REGISTRY_PATH: ${MODEL_REGISTRY_PATH:-config/models.yaml}
+    MODEL_PIPELINE_PATH: ${MODEL_PIPELINE_PATH:-config/pipeline.yaml}
+    MODEL_SELECTED_PATH: ${MODEL_SELECTED_PATH:-config/selected.yaml}
+    HF_HUB_OFFLINE: "1"
+  depends_on:
+    redis:
+      condition: service_started
+    qdrant:
+      condition: service_started
+    ingest:
+      condition: service_completed_successfully
+
 services:
   api:
     build:
@@ -35,6 +67,24 @@ services:
     volumes:
       - ${NUBRA_PROCESSED_DIR:-./data/processed}/models:/app/data/processed/models:ro
       - ./config:/app/config:ro
+
+  optimize:
+    <<: *offline-tools
+    entrypoint: ["/app/.venv/bin/optimize"]
+    command: ["--help"]
+    volumes:
+      - ./config:/app/config
+      - ./reports:/app/reports
+      - ./eval:/app/eval:ro
+
+  evaluate:
+    <<: *offline-tools
+    entrypoint: ["/app/.venv/bin/python", "-m", "planner.evaluation"]
+    command: ["--help"]
+    volumes:
+      - ./config:/app/config:ro
+      - ./reports:/app/reports
+      - ./eval:/app/eval:ro
 
   qdrant:
     image: qdrant/qdrant:v1.16.3

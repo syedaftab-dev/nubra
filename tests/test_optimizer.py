@@ -1,7 +1,10 @@
 import asyncio
+from argparse import Namespace
 from decimal import Decimal
 from pathlib import Path
 from time import monotonic
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -11,6 +14,7 @@ from qdrant_client import AsyncQdrantClient
 from test_evaluation import case
 
 from planner.config import Settings
+from planner.documents import InputError
 from planner.gateway import Message, RequestContext
 from planner.gateway.accounting import InMemoryBudgetStore, InMemoryRateLimiter, RequestBudget
 from planner.gateway.contracts import GatewayError
@@ -21,14 +25,130 @@ from planner.optimizer import (
     ExperimentGateway,
     Trial,
     load_search_config,
+    plan_search,
+    prepare_reports,
     proxy,
     publish_selection,
+    run_optimizer,
     search,
 )
 from planner.runtime import build_mock_runtime, resolve_mock_registry
 
 REFERENCE = Combination("reference", "reference", "reference")
 CANDIDATES = {stage: ("reference", "cheap") for stage in STAGES}
+
+
+def test_archive_existing_optimizer_reports_and_resume_matching_identity(tmp_path):
+    existing = {
+        "optimize.csv": "previous report\n",
+        "per_trial_cases.jsonl": "previous cases\n",
+        "optimizer_run.json": '{"run_id":"previous"}\n',
+    }
+    for name, body in existing.items():
+        (tmp_path / name).write_text(body, encoding="utf-8")
+    identity = {"run_id": "new"}
+    assert not prepare_reports(tmp_path, identity)
+    (archive,) = (tmp_path / "archive").glob("previous-*Z")
+    assert {p.name: p.read_text(encoding="utf-8") for p in archive.iterdir()} == existing
+    assert prepare_reports(tmp_path, identity)
+    assert list((tmp_path / "archive").iterdir()) == [archive]
+
+
+def test_preflight_reduces_screening_then_finalists_or_explains_minimum():
+    scenarios = [case()] * 4
+    cap = Decimal("0.05")
+    plan = plan_search(scenarios, cap, Decimal("0.65"), 4, 1)
+    assert (plan.cases_per_category, plan.additional_finalists) == (1, 2)
+    assert "screen up to 1 per category" in plan.message
+    plan = plan_search(scenarios, cap, Decimal("0.45"), 4, 1)
+    assert (plan.cases_per_category, plan.additional_finalists) == (1, 1)
+    plan = plan_search(scenarios, cap, Decimal("0.20"), 4, 1)
+    assert (plan.cases_per_category, plan.additional_finalists) == (0, 0)
+    assert "complete reference only" in plan.message
+    with pytest.raises(InputError, match=r"\$0\.20.*\$0\.19.*--budget-usd"):
+        plan_search(scenarios, cap, Decimal("0.19"), 4, 1)
+
+
+@pytest.mark.asyncio
+async def test_shipped_optimizer_runs_with_custom_registry_and_resumes(tmp_path, monkeypatch):
+    import planner.optimizer as optimizer
+
+    models = yaml.safe_load(Path("config/models-mock.yaml").read_text(encoding="utf-8"))
+    model_ids = ("external-standard", "external-economy", "external-judge")
+    for model, model_id in zip(models["models"], model_ids, strict=True):
+        model.update(id=model_id, model=model_id)
+    registry_path = tmp_path / "models.yaml"
+    registry_path.write_text(yaml.safe_dump(models), encoding="utf-8")
+    pipeline_path = tmp_path / "pipeline.yaml"
+    pipeline_path.write_text(
+        yaml.safe_dump(
+            {
+                "stages": {
+                    stage: {
+                        "model": model_ids[2] if stage == "judge" else model_ids[0],
+                        "max_output_tokens": 1000,
+                    }
+                    for stage in (*STAGES, "judge")
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    config_path = Path("config/optimizer-live.yaml")
+    config = load_search_config(config_path, registry_path, pipeline_path)
+    assert all(models == model_ids for models in config.candidates.values())
+    assert config.max_case_cost_usd == Decimal("0.05")
+    uncapped = tmp_path / "uncapped.yaml"
+    uncapped.write_text("cases_per_category: 1\n", encoding="utf-8")
+    assert load_search_config(uncapped, registry_path, pipeline_path).max_case_cost_usd > 0
+    args = Namespace(
+        mock=True,
+        eval=Path("eval/scenarios.jsonl"),
+        registry=registry_path,
+        pipeline=pipeline_path,
+        selected=tmp_path / "selected.yaml",
+        config=config_path,
+        output=tmp_path / "reports",
+        model_cache=tmp_path / "embeddings",
+        run_id="test",
+        min_quality=0.80,
+        budget_usd=Decimal("5"),
+    )
+    args.output.mkdir()
+    (args.output / "optimize.csv").write_text("shipped result\n", encoding="utf-8")
+    redis = SimpleNamespace(aclose=AsyncMock(), lock=lambda *_, **__: AsyncMock())
+    monkeypatch.setattr(optimizer, "create_redis_client", lambda _: redis)
+    monkeypatch.setattr(optimizer, "create_qdrant_client", lambda _: AsyncMock())
+    monkeypatch.setattr(
+        optimizer,
+        "published_manifest",
+        AsyncMock(return_value=SimpleNamespace(fingerprint="index", collection="index")),
+    )
+    ledger = LedgerStatus(Decimal(5), Decimal(0), Decimal(0), Decimal(0), 0, 0)
+    monkeypatch.setattr(
+        optimizer,
+        "RedisBudgetStore",
+        lambda *_, **__: SimpleNamespace(status=AsyncMock(return_value=ledger)),
+    )
+    calls = []
+
+    async def evaluate(runtime, settings, scenario, **kwargs):
+        routes = runtime.gateway.pipeline.stages
+        combination = Combination(*(getattr(routes, stage).model for stage in STAGES))
+        assert routes.judge.model == model_ids[2]
+        calls.append(combination)
+        return evaluated(scenario, combination, gate_quality=0.92)
+
+    monkeypatch.setattr(optimizer, "evaluate_case", evaluate)
+    result = await run_optimizer(args)
+    assert result["status"] == "selected"
+    assert result["trials"][0]["case_count"] == 22
+    assert all(value in model_ids for row in calls for value in vars(row).values())
+    assert args.selected.exists() and (args.output / "optimize.csv").exists()
+    assert len(list((args.output / "archive").glob("previous-*/optimize.csv"))) == 1
+    count = len(calls)
+    assert (await run_optimizer(args))["status"] == "selected"
+    assert len(calls) == count
 
 
 def evaluated(scenario, combination, *, gate_quality):

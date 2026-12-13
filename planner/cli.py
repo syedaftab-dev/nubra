@@ -99,26 +99,23 @@ async def run(args: argparse.Namespace) -> dict | list:
     if args.command == "optimize":
         if getattr(args, "demo", False) and not getattr(args, "saved_rag", False):
             raise ValueError("--demo requires --saved-rag")
-        from planner.saved_optimization import ROOT, run_saved_optimization
+        from planner.saved_optimization import run_saved_optimization
 
-        if getattr(args, "saved_rag", False) or (
-            not getattr(args, "mock", False)
-            and not getattr(args, "live", False)
-            and args.config is None
-            and args.registry is None
-            and args.pipeline is None
-            and any(ROOT.glob("*/S*-judged.json"))
-        ):
+        if getattr(args, "saved_rag", False):
             return run_saved_optimization(args)
         from planner.optimizer import run_optimizer
 
+        if not args.live and os.environ.get("PLAN_MODE") == "mock":
+            args.mock = True
         if args.config is None:
-            args.config = Path(
-                "config/optimizer-mock.yaml" if args.mock else "config/optimizer-live.yaml"
-            )
+            args.config = Path("config/optimizer-live.yaml")
         if not args.mock:
-            args.registry = args.registry or Path("config/models.yaml")
-            args.pipeline = args.pipeline or Path("config/pipeline.yaml")
+            args.registry = args.registry or Path(
+                os.environ.get("MODEL_REGISTRY_PATH", "config/models.yaml")
+            )
+            args.pipeline = args.pipeline or Path(
+                os.environ.get("MODEL_PIPELINE_PATH", "config/pipeline.yaml")
+            )
         return await run_optimizer(args)
     if args.command == "models":
         from planner.gateway.probe import check_models

@@ -127,18 +127,82 @@ The latest burst used local Flash-Lite caps of **14 RPM** and **240,000 TPM**. T
 - Flash-Lite is a weaker planner fallback. If the repair generation call fails with a recoverable provider or output error, `X-Nubra-Repair: skipped` marks the response assembled from already verified items. A response can contain zero plan steps when verification supports none.
 - Recorded live responses are in [examples/](examples/README.md).
 
-## Reproduce and verify
+## Bring your own models and keys
 
-For the mock evaluation command, use the supplied scenario file and a locally reachable Redis and Qdrant index. The linked report contains the measured live results.
+Put your routes in `config/models.yaml`. Replace the example IDs, provider model names, prices, and limits with values for your accounts. Prices are in USD per million tokens. The OpenAI-compatible base URL must expose Chat Completions. Anthropic uses the Messages API.
+
+```yaml
+models:
+  - id: standard
+    api: openai
+    base_url: https://provider.example/v1
+    api_key_env: OPENAI_API_KEY
+    model: your-openai-compatible-model
+    price_per_million_tokens: {input: 1.00, output: 4.00}
+    limits: {requests_per_minute: 30, tokens_per_minute: 60000}
+  - id: reviewer
+    api: anthropic
+    base_url: https://api.anthropic.com/v1
+    api_key_env: ANTHROPIC_API_KEY
+    model: your-anthropic-model
+    price_per_million_tokens: {input: 3.00, output: 15.00}
+    limits: {requests_per_minute: 30, tokens_per_minute: 60000}
+```
+
+Add each route's actual `context_window` for retrieval workloads. The registry uses a 2,048-token context when this field is omitted. Set the pipeline output caps below the available context and TPM limits. For an independent judge, configure a dedicated judge model ID.
+
+```yaml
+# config/pipeline.yaml
+stages:
+  analyzer: {model: standard, max_output_tokens: 512, fallback: []}
+  planner: {model: standard, max_output_tokens: 4096, fallback: [reviewer]}
+  verifier: {model: standard, max_output_tokens: 2048, fallback: []}
+  judge: {model: reviewer, max_output_tokens: 2048, fallback: []}
+```
+
+Copy `.env.example` to the ignored `.env`. Set the key variables named by `api_key_env`, then set `MODEL_REGISTRY_PATH=config/models.yaml` and `MODEL_PIPELINE_PATH=config/pipeline.yaml`. Compose passes `.env` to the containers. Live runs require `LIVE_PROCESSING_APPROVED=true`. Live optimization and evaluation with an external judge require `LIVE_EVALUATION_APPROVED=true`. Nonzero routes require `LIVE_BILLING_APPROVED=true`.
+
+The checked-in selection references the shipped models. With a different registry, point `MODEL_SELECTED_PATH` at a new path under `config/` before starting the API. Until a selection is written there, serving uses your base stage mappings. [Detailed model setup](docs/model-configuration.md)
+
+### Run optimize
+
+Place the supplied corpus in `data/raw/` as in Quick start. Run the tools in Compose so they can reach Redis and Qdrant by service name. The optimizer mounts `config/` and `reports/` writable.
 
 ```sh
-uv run python -m planner.evaluation --mock --eval eval/scenarios.jsonl --output data/processed/eval --run-id smoke
-uv run optimize --saved-rag --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5 --output data/processed/optimizer-review --selected data/processed/optimizer-review/selected.yaml
+docker compose build optimize evaluate ingest
+docker compose run --rm optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
+docker compose up -d --force-recreate api
+```
+
+The default outputs are `reports/optimize.csv` and, when a configuration qualifies, `config/selected.yaml`. The CSV records tried combinations with quality, final hallucination, serving cost per answer, and p50/p95 latency. A custom `MODEL_SELECTED_PATH` changes the selection destination. Run the API recreation command after writing a live selection so workers load it.
+
+The shipped optimizer caps each case at **$0.05**. If you remove the cap from `config/optimizer-live.yaml`, it derives a conservative ceiling from registry tariffs, token limits, and stage output caps. Budget preflight can reduce the screening sample and take fewer configurations through full evaluation. The fixed judge comes from `stages.judge.model`. With no explicit candidate lists, the optimizer considers every enabled registry model for analyzer, planner, and verifier.
+
+A new run archives old reports under `reports/archive/previous-<UTC timestamp>/`. A matching run identity reuses saved case results. Use a new `--run-id` for a fresh budget. Live runtime depends on model latency, candidate count, quota, and cache reuse. Free-tier quotas can leave incomplete trials. Exit **2** means no combination passed, and the existing selection stays in place.
+
+For a smoke test, set `PLAN_MODE=mock` in `.env` and run the same optimizer command in a scratch checkout. Mock scores are fixture results. A mock selection is labeled and ignored by live serving. `--saved-rag` is a separate historical replay mode.
+
+### Run the evaluation
+
+```sh
+docker compose run --rm evaluate --eval eval/scenarios.jsonl --output reports/eval-run --run-id eval-run
+```
+
+Use a new output directory and run ID. This evaluates the configured serving selection and writes per-case and aggregate quality, hallucination, cost, and latency data. Add `--mock` for an offline fixture run. Evaluation exits **1** if quality gates fail.
+
+### Run the tests
+
+```sh
 uv run --locked pytest
 uv run --locked ruff check
 ```
 
-The saved-results command requires local judgment artifacts under `data/processed/rag-final/saved/` and writes review outputs to a separate directory. Bare `optimize` can start a new optimizer run when those artifacts are absent.
+On Windows, use a fresh temporary directory outside the repository for pytest.
+
+```powershell
+uv run --locked pytest -p no:cacheprovider --basetemp "$env:TEMP/nubra-pytest-$PID"
+```
+
 
 ## Reports index
 
