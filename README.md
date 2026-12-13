@@ -41,19 +41,9 @@ The selected live planner can fall back to Flash-Lite after retryable upstream f
 
 ## Quick start
 
-**1. Configure.** Install Docker with Compose v2 and place the supplied corpus in `data/raw/` with the manifest filenames and hashes. Bootstrap validates the bundled index against those files. Copy `.env.example` to `.env`.
+**1. Configure.** Copy `.env.example` to `.env` and add your keys.
 
-```powershell
-# PowerShell
-Copy-Item .env.example .env
-```
-
-```sh
-# Linux / macOS
-cp .env.example .env
-```
-
-Compose and the example environment default to `PLAN_MODE=live`. Add `GEMINI_API_KEY` for Flash-Lite, `GEMINI_API_KEY_2` for Gemini 3.8, and `GROQ_API_KEY` for the fixed judge entry that live startup validates. Set `LIVE_PROCESSING_APPROVED=true` once your provider accounts are authorized to process the supplied data. For a local fixture run without provider keys, set `PLAN_MODE=mock`. [Model and key setup](docs/model-configuration.md)
+Startup requires Docker with Compose v2 and the supplied corpus files under `data/raw/` so bootstrap can validate the bundled index. [Model and key setup](docs/model-configuration.md)
 
 **2. Start.**
 
@@ -162,9 +152,9 @@ stages:
   judge: {model: reviewer, max_output_tokens: 2048, fallback: []}
 ```
 
-Copy `.env.example` to the ignored `.env`. Set the key variables named by `api_key_env`, then set `MODEL_REGISTRY_PATH=config/models.yaml` and `MODEL_PIPELINE_PATH=config/pipeline.yaml`. Compose passes `.env` to the containers. Live runs require `LIVE_PROCESSING_APPROVED=true`. Live optimization and evaluation with an external judge require `LIVE_EVALUATION_APPROVED=true`. Nonzero routes require `LIVE_BILLING_APPROVED=true`.
+Compose reads your keys from `.env` using the variable names in each model's `api_key_env`. The supplied setup uses `GEMINI_API_KEY` for Flash-Lite, `GEMINI_API_KEY_2` for Gemini 3.8, and `GROQ_API_KEY` for the fixed judge. Live runs send relevant excerpts of the public SEBI/NSE documents to configured providers. Live evaluation sends scoring material to the fixed judge. Nonzero routes require `LIVE_BILLING_APPROVED=true`.
 
-The checked-in selection references the shipped models. With a different registry, point `MODEL_SELECTED_PATH` at a new path under `config/` before starting the API. Until a selection is written there, serving uses your base stage mappings. [Detailed model setup](docs/model-configuration.md)
+The checked-in selection references the shipped models. With a different registry, point `MODEL_SELECTED_PATH` at a new path under `config/` before starting the API. Until a selection is written there, serving uses your base stage mappings. After the optimizer writes a live selection, `docker compose up -d --force-recreate api` reloads it in the API workers. [Detailed model setup](docs/model-configuration.md)
 
 ### Run optimize
 
@@ -174,25 +164,23 @@ The assignment command is installed as the `optimize` console script.
 optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 ```
 
-From the repository root, use Compose to reach Redis and Qdrant by service name. The `optimize` service uses the installed `optimize` entrypoint and mounts `config/` and `reports/` writable.
+Copy `.env.example` to `.env` and add your keys. Run the Compose command from the repository root.
 
 ```sh
 docker compose run --rm optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 ```
 
-On a host that can reach Redis and an already bootstrapped Qdrant index, export `REDIS_URL` and `QDRANT_URL` with host-reachable endpoints. Export your model and approval variables from the previous section. Use a populated local embedding cache at `data/processed/models`, or point `NUBRA_EMBEDDING_CACHE` to its location.
+The equivalent command for a host with access to Redis, Qdrant, and a local embedding cache uses `uv`.
 
 ```sh
 uv run optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
 ```
 
-`docker compose run --rm optimize --help` and `uv run optimize --help` show the same CLI help. The command writes `reports/optimize.csv` and, when a configuration qualifies, `config/selected.yaml`. The CSV includes `quality`, `hallucination`, `cost_per_answer_usd`, `p50_latency_ms`, and `p95_latency_ms` for tried combinations. A custom `MODEL_SELECTED_PATH` changes the selection destination. Run `docker compose up -d --force-recreate api` after writing a live selection so workers load it.
+`docker compose run --rm optimize --help` and `uv run optimize --help` show the same CLI help. The command writes `reports/optimize.csv` and, when a configuration qualifies, `config/selected.yaml`. The CSV includes `quality`, `hallucination`, `cost_per_answer_usd`, `p50_latency_ms`, and `p95_latency_ms` for tried combinations.
 
-The shipped optimizer caps each case at **$0.05**. If you remove the cap from `config/optimizer-live.yaml`, it derives a conservative ceiling from registry tariffs, token limits, and stage output caps. Budget preflight can reduce the screening sample and take fewer configurations through full evaluation. The fixed judge comes from `stages.judge.model`. With no explicit candidate lists, the optimizer considers every enabled registry model for analyzer, planner, and verifier.
+The shipped optimizer caps each case at **$0.05**. Budget preflight can reduce the screening sample and take fewer configurations through full evaluation. The fixed judge comes from `stages.judge.model`. With no explicit candidate lists, the optimizer considers every enabled registry model for analyzer, planner, and verifier.
 
-A new run archives old reports under `reports/archive/previous-<UTC timestamp>/`. A matching run identity reuses saved case results. Use a new `--run-id` for a fresh budget. Live runtime depends on model latency, candidate count, quota, and cache reuse. Free-tier quotas can leave incomplete trials. Exit **2** means no combination passed, and the existing selection stays in place.
-
-For a smoke test, use a scratch checkout and set `PLAN_MODE=mock`. The fixture registry and pipeline are `config/models-mock.yaml` and `config/pipeline-mock.yaml`. Set these through `MODEL_REGISTRY_PATH` and `MODEL_PIPELINE_PATH` in `.env` for Compose or in the host environment for `uv`. Mock scores are fixture results. A mock selection is labeled and ignored by live serving. `--saved-rag` is a separate historical replay mode.
+A new run archives old reports under `reports/archive/previous-<UTC timestamp>/`. A matching run identity reuses saved case results. Free-tier quotas can leave incomplete trials. Exit **2** means no combination passed, and the existing selection stays in place.
 
 ### Run the evaluation
 

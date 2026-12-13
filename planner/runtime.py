@@ -1,6 +1,7 @@
 """Worker-local graph, gateway, and index retrieval dependencies."""
 
 import asyncio
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -9,7 +10,7 @@ import httpx
 from qdrant_client import AsyncQdrantClient
 
 from planner.amendments import AmendmentResolver
-from planner.config import ENV_REFERENCE, ModelRegistry, Settings, load_model_registry
+from planner.config import ENV_REFERENCE, ModelConfig, ModelRegistry, Settings, load_model_registry
 from planner.embeddings import LocalEmbeddings
 from planner.gateway import ModelGateway
 from planner.gateway.accounting import BudgetStore, RateLimiter
@@ -54,16 +55,40 @@ def resolve_mock_registry(registry: ModelRegistry) -> RuntimeRegistry:
 
 def approved_live_registry(settings: Settings, models: ModelRegistry) -> RuntimeRegistry:
     if not settings.live_processing_approved:
-        raise ValueError("Live inference requires confirmed processing permission.")
+        raise ValueError(
+            "Live inference requires processing permission. Set LIVE_PROCESSING_APPROVED=true."
+        )
     registry = resolve_registry(models)
     if not registry.models:
-        raise ValueError("No configured model has a valid credential.")
+        raise ValueError(
+            "No configured model has a valid credential. "
+            + _credential_setup_hint(models.models, registry)
+        )
     if not settings.live_billing_approved and any(
         model.config.price_per_million_tokens.input or model.config.price_per_million_tokens.output
         for model in registry.models.values()
     ):
         raise ValueError("Nonzero-price model requires explicit billing approval.")
     return registry
+
+
+def _credential_setup_hint(models: list[ModelConfig], registry: RuntimeRegistry) -> str:
+    names = {
+        name
+        for model in models
+        if registry.availability.get(model.id) == "missing_or_invalid_environment"
+        for name in (
+            model.api_key_env,
+            *ENV_REFERENCE.findall(model.base_url),
+            *(ref[2:-1] for ref in model.extra_headers.values()),
+        )
+    }
+    if not names:
+        return "Enable the required models in the model registry."
+    missing = {name for name in names if not os.environ.get(name, "").strip()}
+    if missing:
+        return "Set these environment variables: " + ", ".join(sorted(missing)) + "."
+    return "Check the values of these environment variables: " + ", ".join(sorted(names)) + "."
 
 
 def build_live_runtime(
@@ -80,9 +105,18 @@ def build_live_runtime(
     if selection is not None and selection.mode == "deterministic_mock":
         selection = None
     pipeline = load_pipeline(settings.model_pipeline_path, models, selection=selection)
-    for stage in ("analyzer", "planner", "verifier", "judge"):
-        if pipeline.route(stage).model not in registry.models:
-            raise ValueError(f"Configured {stage} model is unavailable.")
+    unavailable = {
+        stage: pipeline.route(stage).model
+        for stage in ("analyzer", "planner", "verifier", "judge")
+        if pipeline.route(stage).model not in registry.models
+    }
+    if unavailable:
+        stages = ", ".join(unavailable)
+        required = [model for model in models.models if model.id in unavailable.values()]
+        raise ValueError(
+            f"Configured models are unavailable for {stages}. "
+            + _credential_setup_hint(required, registry)
+        )
     gateway_type = ModelGateway
     gateway_options = {}
     if settings.planner_mode == "full_context":
@@ -125,7 +159,8 @@ def require_judge_permission(
         and not settings.live_evaluation_approved
     ):
         raise ValueError(
-            "External evaluation requires explicit permission to process gold rubrics."
+            "External evaluation sends scoring material to the fixed judge. "
+            "Set LIVE_EVALUATION_APPROVED=true."
         )
 
 

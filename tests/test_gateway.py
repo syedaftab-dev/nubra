@@ -148,7 +148,7 @@ def test_runtime_requires_explicit_processing_and_billing_approval(monkeypatch):
 
     monkeypatch.setenv("MODEL_KEY_ARBITRARY", ENV["MODEL_KEY_ARBITRARY"])
     configured = ModelRegistry.model_validate({"models": [model()]})
-    with pytest.raises(ValueError, match="processing permission"):
+    with pytest.raises(ValueError, match="Set LIVE_PROCESSING_APPROVED=true"):
         approved_live_registry(Settings(), configured)
     with pytest.raises(ValueError, match="billing approval"):
         approved_live_registry(Settings(live_processing_approved=True), configured)
@@ -158,6 +158,48 @@ def test_runtime_requires_explicit_processing_and_billing_approval(monkeypatch):
             Settings(live_processing_approved=True, live_billing_approved=True), configured
         ).models
     )
+
+
+def test_startup_lists_missing_credential_names(monkeypatch, tmp_path):
+    from planner.config import Settings
+    from planner.runtime import approved_live_registry, build_live_runtime
+
+    key_names = ("GEMINI_API_KEY", "GEMINI_API_KEY_2", "GROQ_API_KEY")
+    for name in key_names:
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(
+        live_processing_approved=True,
+        model_registry_path=Path("config/models.yaml"),
+        model_pipeline_path=Path("config/pipeline.yaml"),
+    )
+    models = load_model_registry(settings.model_registry_path)
+    with pytest.raises(ValueError, match=r"Set these environment variables: (.+)\.") as error:
+        approved_live_registry(settings, models)
+    assert str(error.value).endswith(", ".join(sorted(key_names)) + ".")
+
+    secret = "fixture-credential-must-not-appear"
+    monkeypatch.setenv("GEMINI_API_KEY", secret)
+    settings = settings.model_copy(update={"model_selected_path": tmp_path / "no-selection.yaml"})
+    with pytest.raises(ValueError, match="unavailable for judge") as error:
+        build_live_runtime(settings, None, InMemoryBudgetStore(Decimal(1)), InMemoryRateLimiter())
+    assert str(error.value).endswith("Set these environment variables: GROQ_API_KEY.")
+    assert secret not in str(error.value)
+
+
+def test_evaluation_permission_error_names_the_setting():
+    from planner.config import Settings
+    from planner.runtime import require_judge_permission
+
+    pipeline = PipelineConfig.model_validate(
+        {
+            "stages": dict.fromkeys(
+                ("analyzer", "planner", "verifier", "judge"),
+                {"model": "main", "max_output_tokens": 64},
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="Set LIVE_EVALUATION_APPROVED=true"):
+        require_judge_permission(Settings(), registry(model()), pipeline)
 
 
 @pytest.mark.parametrize(
